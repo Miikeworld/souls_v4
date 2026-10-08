@@ -1,0 +1,2 @@
+Before: mean 43.65 ms; median 43.08 ms; p95 53.90 ms; 300 frames; 1920x1080; quality 0.
+Editor Game view sample; includes editor overhead and encounter state.

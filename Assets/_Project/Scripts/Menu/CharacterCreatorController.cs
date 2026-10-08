@@ -79,7 +79,8 @@ public sealed class CharacterCreatorController : MonoBehaviour
     {
         if (!isOpen) return;
         var kb = Keyboard.current;
-        if (kb != null && kb.escapeKey.wasPressedThisFrame)
+        var gp = Gamepad.current;
+        if ((kb != null && kb.escapeKey.wasPressedThisFrame) || (gp != null && gp.buttonEast.wasPressedThisFrame))
         {
             if (pageIndex != 0) OpenPage(0);
             else Close(false);

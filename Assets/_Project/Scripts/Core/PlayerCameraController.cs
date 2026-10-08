@@ -120,6 +120,21 @@ public sealed class PlayerCameraController : MonoBehaviour
     private Transform bossFocus;
     private float bossFocusHeight = 3f, bossFocusDistance = 1.6f, bossFocusBlend;
     private Transform focusProxy, originalLookAt;
+    private Transform skySubject;
+    private float skyUntil, skyBlend;
+    public void FrameSkyAttack(Transform subject, float seconds)
+    { skySubject = subject; skyUntil = Time.unscaledTime + seconds; }
+    public void ClearSkyAttack() { skySubject = null; skyUntil = 0f; }
+    private float SkyFacing
+    {
+        get
+        {
+            if (skySubject == null || target == null || Time.unscaledTime >= skyUntil) return 0f;
+            var bearing = Vector3.ProjectOnPlane(skySubject.position - target.position, Vector3.up).normalized;
+            var forward = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
+            return Mathf.Clamp01((Vector3.Dot(bearing, forward) - 0.15f) / 0.65f);
+        }
+    }
 
     /// <summary>Adds a decaying positional camera shake — impact feedback for
     /// landed hits. Larger strength = harder hit (combo finishers shake most).</summary>
@@ -139,6 +154,17 @@ public sealed class PlayerCameraController : MonoBehaviour
     }
 
     public void ClearBossFocus() => bossFocus = null;
+
+    /// <summary>Stage the normal player camera for a cinematic's final blend.</summary>
+    public void ReturnFromCinematic(Vector3 subject)
+    {
+        var from = target != null ? target.position : transform.position;
+        var delta = subject - from - Vector3.up * lockOnChestHeight;
+        if (new Vector2(delta.x, delta.z).sqrMagnitude < 0.01f) return;
+        yaw = Mathf.Atan2(delta.x, delta.z) * Mathf.Rad2Deg;
+        pitch = Mathf.Clamp(lockOnBasePitch - Mathf.Atan2(delta.y, new Vector2(delta.x, delta.z).magnitude) * Mathf.Rad2Deg * lockOnPitchFollow, pitchMin, pitchMax);
+        lockOnYawVel = lockOnPitchVel = 0f;
+    }
 
     // Giant-attack framing: a slow, small widen + pull-back + lift that eases in,
     // holds, eases out. Player orbit/pitch stay theirs — the frame breathes, it never swings.
@@ -173,10 +199,11 @@ public sealed class PlayerCameraController : MonoBehaviour
 
     private void TickBossFocus()
     {
+        skyBlend = Mathf.MoveTowards(skyBlend, SkyFacing, Time.unscaledDeltaTime * 2f);
         var want = bossFocus != null && bossFocus.gameObject.activeInHierarchy ? 1f : 0f;
         bossFocusBlend = Mathf.MoveTowards(bossFocusBlend, want, Time.unscaledDeltaTime * (want > 0f ? 0.8f : 1.2f));
         if (cinemachineCamera == null || target == null) return;
-        if (bossFocusBlend <= 0.001f)
+        if (bossFocusBlend <= 0.001f && skyBlend <= 0.001f)
         {
             if (focusProxy != null && originalLookAt != null && cinemachineCamera.LookAt == focusProxy)
                 cinemachineCamera.LookAt = originalLookAt;
@@ -207,7 +234,9 @@ public sealed class PlayerCameraController : MonoBehaviour
         shift.y = Mathf.Clamp(shift.y, -1f, 2.6f);
         var planar = new Vector3(shift.x, 0f, shift.z);
         if (planar.magnitude > 3.5f) planar = planar.normalized * 3.5f;
-        focusProxy.position = basePoint + planar + Vector3.up * shift.y;
+        var normalFocus = basePoint + planar + Vector3.up * shift.y;
+        var skyBearing = skySubject != null ? Vector3.ProjectOnPlane(skySubject.position - basePoint, Vector3.up).normalized : Vector3.zero;
+        focusProxy.position = Vector3.Lerp(normalFocus, basePoint + skyBearing * 3f + Vector3.up * 6.5f, skyBlend);
     }
 
     private void Awake()
@@ -265,7 +294,13 @@ public sealed class PlayerCameraController : MonoBehaviour
             ownedActions.Disable();
             lookAction = ownedActions.FindAction(lookActionName);
             if (lookAction != null)
+            {
+                // Generic HID pads arrive as a virtual Gamepad via JoystickGamepadBridge;
+                // drop the template's <Joystick>/{Hatswitch} look so their d-pad (art/item
+                // cycling) doesn't also swing the camera.
+                lookAction.bindingMask = InputBinding.MaskByGroups("Gamepad", "Keyboard&Mouse", "Touch");
                 lookAction.Enable();
+            }
         }
 
         if (cinemachineFollow != null)
@@ -458,12 +493,14 @@ public sealed class PlayerCameraController : MonoBehaviour
             d *= Mathf.Lerp(1f, bossFocusDistance, bossFocusBlend);
             var framing = FrameWeight();
             d *= 1f + framePull * framing;
+            d = Mathf.Lerp(d, Mathf.Max(d, 20f), skyBlend);
             smoothedDistance = Mathf.SmoothDamp(smoothedDistance, d, ref distanceVel, lockOnDistanceSmooth);
             d = smoothedDistance;
 
             // A giant reads from slightly above the shoulder, not at knee height.
             float displacementPitch = (tiltController != null ? tiltController.CurrentPitch : 0f) + 6f * bossFocusBlend;
             float effectivePitch = Mathf.Clamp(pitch + displacementPitch, pitchMin - 10f, pitchMax);
+            effectivePitch = Mathf.Lerp(effectivePitch, 4f, skyBlend);
             float radX = effectivePitch * Mathf.Deg2Rad;
             float radY = yaw * Mathf.Deg2Rad;
 

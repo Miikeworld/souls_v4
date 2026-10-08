@@ -71,10 +71,12 @@ public sealed class SfxBank : MonoBehaviour
             "weapon.draw" => "Draw",
             "move.jump" => "Jump",
             "move.land" => "Land",
+            // Placeholder until a real gunshot clip ships (author an entry to override).
+            "gun.shot" => "BossMetalLight",
             _ => null
         };
         if(name==null)return null;
-        volume = id is "art.slam" or "art.burst" ? 0.4f : 0.25f;
+        volume = id is "art.slam" or "art.burst" ? 0.4f : id is "gun.shot" ? 0.16f : 0.25f;
         if(!resourceClips.TryGetValue(name,out var clip)) resourceClips[name]=clip=Resources.Load<AudioClip>("Audio/Sfx/"+name);
         return clip;
     }

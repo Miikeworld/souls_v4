@@ -15,6 +15,13 @@ public sealed class GameHud : MonoBehaviour
     private static GameHud instance;
 
     private PixelCanvas pixels;
+    private CanvasGroup cinematicGroup;
+    public static void CinematicAlpha(float alpha)
+    {
+        if (instance == null || instance.pixels == null) return;
+        if (instance.cinematicGroup == null) instance.cinematicGroup = instance.pixels.Root.gameObject.AddComponent<CanvasGroup>();
+        instance.cinematicGroup.alpha = alpha;
+    }
 
     // souls — top-right, fades out when idle (shown on change and in menus)
     private RectTransform soulsMotion, soulsEmber;

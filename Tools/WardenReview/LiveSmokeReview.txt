@@ -1,0 +1,9 @@
+Intro interrupted by reset: PASS
+Story beat 0: PASS; duration 15.31 s; HUD faded True
+Story beat 1: PASS; duration 4.01 s; HUD faded True
+Story beat 2: PASS; duration 21.13 s; HUD faded True
+Airborne Worldsplitter and follow-up: PASS; huge blade True; player camera/control retained True
+Story beat 3: PASS; duration 9.40 s; HUD faded True
+Story beat 4: PASS; duration 18.15 s; HUD faded True
+Ending gate: PASS: court remains open
+Manual captures include the actual Game view UI. Debug staging does not certify player wall-run input, finishing input, balance or all camera clearance.

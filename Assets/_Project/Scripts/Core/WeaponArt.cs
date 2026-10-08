@@ -26,7 +26,7 @@ public sealed class WeaponArt : ScriptableObject
     public string shortName = "ART";
     [Tooltip("Base Layer state that plays the art.")]
     public string stateName = "SkillMK1";
-    [Tooltip("HudArt skill icon id for the HUD slot (ArcBlade, RadiantRush, StarfallSlam, SolarSigil, PhantomDaggers, ShadowstepCut, CycloneKick, DragonPalm). Unknown ids resolve by artName.")]
+    [Tooltip("HudArt skill icon id for the HUD slot (gun arts: GunAround, GunTwin, GunLone; big-sword skills: GraveRend, IronGale, Mooncleaver). Unknown ids resolve by artName.")]
     public string icon = "Shard";
     [Min(0f)] public float manaCost = 20f;
     [Tooltip("Seconds the art owns the player (tool sets clip length ÷ state speed).")]
@@ -105,6 +105,29 @@ public sealed class WeaponArt : ScriptableObject
 
     [Header("Burst — Q+RMB ult")]
     public BurstSpec burst;
+
+    [Header("Gun arts — pistols drawn for the cast, bullets fired from the hands")]
+    [Tooltip("Pistols GunProps shows while this art runs (the sword stows). None = not a gun art.")]
+    public GunHold guns;
+    [Tooltip("Normalized shot times + firing hand. Each shot launches one `projectile` bullet from that hand's muzzle along the arm's aim.")]
+    public GunShot[] shots;
+    [Tooltip("Shots bend toward the nearest enemy within this cone of the arm's aim (lock target preferred).")]
+    [Range(0f, 60f)] public float aimAssistCone = 24f;
+    [Tooltip("Aim-assist search radius.")]
+    [Min(1f)] public float shotRange = 16f;
+
+    public bool IsGunArt => guns != GunHold.None && shots != null && shots.Length > 0;
+}
+
+public enum GunHold { None, One, Two }
+public enum GunHand { Right, Left, Both }
+
+/// <summary>One bullet (or one per hand for Both) at a normalized clip time.</summary>
+[System.Serializable]
+public sealed class GunShot
+{
+    [Range(0f, 1f)] public float time;
+    public GunHand hand;
 }
 
 /// <summary>Genshin-style burst presentation: the world freezes while the hero

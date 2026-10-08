@@ -1,0 +1,2 @@
+PASS: 768 floor probes; three continuous approach lanes at 0.35 m spacing; checkpoint support; radii; four traversal gaps; four 18 m wall-run faces with 16 lower/upper collision probes and preserved shattered height; recovery volumes; origin-aware reach; containment; fog gate.
+Visual/combat acceptance requires Play Mode.

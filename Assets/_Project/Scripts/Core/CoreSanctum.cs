@@ -52,8 +52,8 @@ public sealed class CoreSanctum : MonoBehaviour
     [SerializeField] private Piece[] pieces = System.Array.Empty<Piece>();
     [SerializeField] private Renderer[] floorVeins = System.Array.Empty<Renderer>();
     [SerializeField] private Transform centralFloor;
-    [SerializeField, Min(2f)] private float platformRadius = 10f;
-    [SerializeField, Min(2f)] private float outerRadius = 15.5f;
+    [SerializeField, Min(2f)] private float platformRadius = 21f;
+    [SerializeField, Min(2f)] private float outerRadius = 32.5f;
     [SerializeField] private Color veinRest = new Color(0.9f, 0.05f, 0.08f, 1f);
     [SerializeField] private Color wallRest = new Color(0.32f, 0.12f, 0.55f, 1f);
     [SerializeField] private Color wallCharged = new Color(0.92f, 0.43f, 1.6f, 1f);
@@ -92,6 +92,7 @@ public sealed class CoreSanctum : MonoBehaviour
     private readonly List<WallRunSurface> runWalls = new List<WallRunSurface>();
     private float instability, charge, chargeTarget, flood, ascend, ascendTarget, heartbeat, nextMote;
     private float nextFloodStamp, nextRunStamp, floodAlpha = -1f;
+    private float wallChargeUntil;
     private int floodBand, runStampIdx;
     private bool frozen, floodOn;
 
@@ -99,8 +100,86 @@ public sealed class CoreSanctum : MonoBehaviour
     public Vector3 Center => transform.position;
     public float PlatformRadius => platformRadius;
     public float OuterRadius => outerRadius;
+    public float CombatRadius => Shattered ? platformRadius : outerRadius;
+    public float EncounterScale => outerRadius / 15.5f;
     public bool Shattered { get; private set; }
     public IReadOnlyList<WallRunSurface> RunWalls => runWalls;
+
+    /// <summary>Planar encounter containment, independent of boss/player separation or jumping height.</summary>
+    public bool ContainsEncounter(Vector3 p, float padding = 6f)
+        => Vector3.ProjectOnPlane(p - Center, Vector3.up).sqrMagnitude <= Mathf.Pow(outerRadius + padding, 2f);
+
+    /// <summary>Distance along a planar ray to the far edge, including casts from near the rim.
+    /// No hit (outside and pointing away) is zero; callers choose any local-effect minimum.</summary>
+    public float RayDistanceToEdge(Vector3 origin, Vector3 direction, bool survivingFloor = true, float margin = 0f)
+    {
+        var radius = Mathf.Max(0f, (survivingFloor ? CombatRadius : outerRadius) - margin);
+        var o = new Vector2(origin.x - Center.x, origin.z - Center.z);
+        var d = new Vector2(direction.x, direction.z);
+        if (d.sqrMagnitude < 1e-6f) return 0f;
+        d.Normalize();
+        var b = Vector2.Dot(o, d);
+        var disc = b * b - (o.sqrMagnitude - radius * radius);
+        return disc < 0f ? 0f : Mathf.Max(0f, -b + Mathf.Sqrt(disc));
+    }
+
+    /// <summary>A radial wave must cross the far rim even when its origin is off centre.
+    /// The outer footprint includes floating floor and runways after the shatter.</summary>
+    public float WaveReach(Vector3 origin)
+        => outerRadius + Vector3.ProjectOnPlane(origin - Center, Vector3.up).magnitude + 1.5f;
+
+    /// <summary>A centre-crossing strip covering one third of the current circular
+    /// combat floor. One snapshot drives its warning, damage and side-rain exclusions.</summary>
+    public ArenaBand CentralThird(Vector3 direction) => new ArenaBand(Center, direction, CombatRadius);
+
+    public readonly struct ArenaBand
+    {
+        public readonly Vector3 Center, Forward, Side;
+        public readonly float Radius, HalfWidth;
+        public ArenaBand(Vector3 center, Vector3 direction, float radius)
+        {
+            Center = center;
+            Forward = Vector3.ProjectOnPlane(direction, Vector3.up).normalized;
+            if (Forward.sqrMagnitude < 0.5f) Forward = Vector3.forward;
+            Side = Vector3.Cross(Vector3.up, Forward);
+            Radius = Mathf.Max(1f, radius);
+            // 2/pi * (asin(w/r) + w/r * sqrt(1-(w/r)^2)) = 1/3.
+            HalfWidth = Radius * 0.264932f;
+        }
+        public bool Contains(Vector3 point, float padding = 0f)
+        {
+            var delta = Vector3.ProjectOnPlane(point - Center, Vector3.up);
+            return delta.sqrMagnitude <= Radius * Radius
+                && Mathf.Abs(Vector3.Dot(delta, Side)) <= HalfWidth + padding;
+        }
+        public Vector3 Point(float along, float across) => Center + Forward * along + Side * across;
+        public float WidthAt(float along) => Mathf.Min(HalfWidth, Mathf.Sqrt(Mathf.Max(0f, Radius * Radius - along * along)));
+    }
+
+    /// <summary>The final approach moves the Core toward the nearest runway, preserving
+    /// the existing 17 m suit leap instead of increasing player traversal distance.</summary>
+    public Vector3 FinaleApproach(Vector3 playerPosition, float coreReach = 17f)
+    {
+        var closest = float.PositiveInfinity;
+        var face = Center;
+        foreach (var wall in runWalls)
+        {
+            if (wall == null || !wall.gameObject.activeInHierarchy) continue;
+            var runway = wall.transform;
+            var box = runway.GetComponent<BoxCollider>();
+            var halfRun = box != null ? box.size.x * 0.45f : 4.6f;
+            var along = Mathf.Clamp(Vector3.Dot(playerPosition - runway.position, runway.right) / Mathf.Max(0.1f, halfRun), -1f, 1f);
+            var candidate = RunFace(runway, along);
+            var dist = Vector3.ProjectOnPlane(candidate - playerPosition, Vector3.up).sqrMagnitude;
+            if (dist >= closest) continue;
+            closest = dist;
+            face = candidate;
+        }
+        var radial = Vector3.ProjectOnPlane(face - Center, Vector3.up);
+        // Leave 3 m of tolerance for the approach and the Core's animated chest offset.
+        var shift = Mathf.Max(0f, radial.magnitude - Mathf.Max(1f, coreReach - 3f));
+        return ClampToPlatform(Center + radial.normalized * shift, 2f);
+    }
 
     private void OnEnable() => Active = this;
     private void OnDisable() { if (Active == this) Active = null; }
@@ -245,11 +324,21 @@ public sealed class CoreSanctum : MonoBehaviour
         chargeTarget = k;
     }
 
+    /// <summary>Long arena waves keep the traversal aid alive until their front reaches
+    /// the far rim, without extending the boss's recovery or animation timing.</summary>
+    public void SustainWallCharge(float seconds)
+        => wallChargeUntil = Mathf.Max(wallChargeUntil, Time.time + Mathf.Max(0f, seconds));
+
     /// <summary>A point on a wall slab's inner run face, between its two purple run marks
     /// and just proud of them (the dressing lifts the marks 9 cm clear of the kit modules);
     /// <paramref name="along"/> −1..1 spans the runway.</summary>
     private static Vector3 RunFace(Transform t, float along)
-        => t.position + t.forward * 0.72f + t.up * 1.25f + t.right * along * 4.6f;
+    {
+        var box = t.GetComponent<BoxCollider>();
+        var halfRun = box != null ? box.size.x * 0.45f : 4.6f;
+        var faceDepth = box != null ? box.size.z * 0.5f + 0.22f : 0.72f;
+        return t.position + t.forward * faceDepth + t.up * 1.25f + t.right * along * halfRun;
+    }
 
     /// <summary>The runway lights up in the player's own wall-run language: a purple
     /// 12-gon pulse off the face, then Core sigils stamped end to end along the run line
@@ -279,14 +368,17 @@ public sealed class CoreSanctum : MonoBehaviour
 
     /// <summary>Hold every floating thing still (the final strike's held breath).</summary>
     public void Freeze(bool on) => frozen = on;
+    private bool extinguished;
+    public void Extinguish() { extinguished = true; instability = 0f; flood = 0f; chargeTarget = 0f; ApplyVeins(); }
 
     /// <summary>Gravity returns: everything hanging falls. Debris over the platform
     /// lands as rubble; the rest drops into the void.</summary>
-    public void Crash()
+    public void Crash(float cascadeSeconds = 0.35f)
     {
         frozen = false;
         ascendTarget = ascend = 0f;
         chargeTarget = 0f;
+        wallChargeUntil = 0f;
         for (var i = 0; i < pieces.Length; i++)
         {
             var p = pieces[i];
@@ -296,7 +388,7 @@ public sealed class CoreSanctum : MonoBehaviour
             r.motion = Falling;
             r.vy = 0f;
             r.burst = false;
-            r.t0 = Time.time + Random.Range(0f, 0.35f);
+            r.t0 = Time.time + (p.role == Role.WallSlab ? cascadeSeconds * 0.55f : 0f) + Random.Range(0f, cascadeSeconds * 0.45f);
             r.spin = new Vector3(Random.Range(-60f, 60f), Random.Range(-40f, 40f), Random.Range(-60f, 60f));
         }
         heartbeat = 1f;
@@ -307,8 +399,10 @@ public sealed class CoreSanctum : MonoBehaviour
     {
         StopAllCoroutines();
         Shattered = false;
+        extinguished = false;
         frozen = false;
         instability = charge = chargeTarget = flood = ascend = ascendTarget = heartbeat = 0f;
+        wallChargeUntil = 0f;
         nextFloodStamp = nextRunStamp = 0f;
         floodBand = 0;
         for (var i = 0; i < pieces.Length; i++)
@@ -336,6 +430,12 @@ public sealed class CoreSanctum : MonoBehaviour
     /// weighted, plus any surviving outer section), snapped to the real floor.</summary>
     public Vector3 RandomFloorPoint()
     {
+        if (!Shattered)
+        {
+            var full = Random.insideUnitCircle * (outerRadius - 0.6f);
+            var point = Center + new Vector3(full.x, 0f, full.y);
+            if (WardenHazard.FloorAt(point + Vector3.up * 3f, 8f, out var fullFloor)) return fullFloor;
+        }
         Vector3 guess;
         if (Random.value < 0.7f || !TryOuterPoint(out guess))
         {
@@ -374,7 +474,7 @@ public sealed class CoreSanctum : MonoBehaviour
     {
         var d = p - Center;
         var flat = new Vector2(d.x, d.z);
-        var max = (Shattered ? platformRadius : outerRadius) - margin;
+        var max = Mathf.Max(0f, CombatRadius - Mathf.Max(0f, margin));
         if (flat.magnitude <= max) return p;
         flat = flat.normalized * max;
         return new Vector3(Center.x + flat.x, p.y, Center.z + flat.y);
@@ -532,7 +632,8 @@ public sealed class CoreSanctum : MonoBehaviour
     {
         var dt = Time.deltaTime;
         var time = Time.time;
-        charge = Mathf.MoveTowards(charge, chargeTarget, dt * (chargeTarget > charge ? 4f : 1.5f));
+        var chargeNow = Time.time < wallChargeUntil ? 1f : chargeTarget;
+        charge = Mathf.MoveTowards(charge, chargeNow, dt * (chargeNow > charge ? 4f : 1.5f));
         ascend = Mathf.MoveTowards(ascend, ascendTarget, dt * 0.35f);
         heartbeat = Mathf.MoveTowards(heartbeat, 0f, dt * 2.2f);
         foreach (var w in runWalls) if (w != null) w.Charge = charge;
@@ -698,10 +799,12 @@ public sealed class CoreSanctum : MonoBehaviour
         var beat = WardenFx.Stepped(heartbeat);
         beat *= beat;
         var floorCol = Cap(veinRest * (0.55f + instability * 0.5f + beat * 1.4f + WardenFx.Stepped(flood) * 0.8f));
+        if (extinguished) floorCol = new Color(0.06f, 0.055f, 0.055f, 1f);
         foreach (var v in floorVeins) Tint(v, floorCol);
         // Charged runways throb on a stepped beat: full on the beat, then three clicks down.
         var pulse = charge > 0.01f ? 0.8f + 0.2f * WardenFx.Stepped(1f - Mathf.Repeat(Time.time * 1.4f, 1f)) : 1f;
         var wallCol = Color.Lerp(wallRest, Cap(wallCharged) * pulse, charge);
+        if (extinguished) wallCol = new Color(0.05f, 0.045f, 0.06f, 1f);
         wallCol.a = 1f;
         foreach (var p in pieces)
         {

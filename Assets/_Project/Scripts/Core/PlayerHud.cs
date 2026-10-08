@@ -58,6 +58,20 @@ public sealed class PlayerHud : MonoBehaviour
     private bool externalFills;
     private Vector3 hpFillBase, mpFillBase, spFillBase, hpGhostBase, mpGhostBase;
     private RectTransform fxRoot;      // shaken + punched: fills' parent rect
+    private CanvasGroup cinematicGroup;
+    public void CinematicAlpha(float alpha)
+    {
+        if (hpFill == null) return;
+        var canvas = hpFill.GetComponentInParent<Canvas>();
+        if (canvas == null) return;
+        if (cinematicGroup == null)
+        {
+            var go = canvas.rootCanvas.gameObject;
+            cinematicGroup = go.GetComponent<CanvasGroup>();
+            if (cinematicGroup == null) cinematicGroup = go.AddComponent<CanvasGroup>();
+        }
+        cinematicGroup.alpha = alpha;
+    }
     private Vector2 fxBasePos;
     private Graphic hpFillG, spFillG, mpFillG;
     private Color hpBaseColor, spBaseColor, mpBaseColor;
@@ -854,6 +868,7 @@ public sealed class PlayerHud : MonoBehaviour
 
     private void DrawPlainBars()
     {
+        if (BossCinematics.HudAlpha < 0.05f) return;
         float x = margin.x, y = margin.y;
         if (health != null)
         {

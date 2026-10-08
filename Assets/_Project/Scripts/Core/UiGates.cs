@@ -8,5 +8,5 @@
 public static class UiGates
 {
     public static bool MenuOpen =>
-        PauseMenu.IsPaused || CheckpointMenu.IsOpen || InventoryMenu.IsOpen || ShopMenu.IsOpen;
+        BossCinematics.Playing || PauseMenu.IsPaused || CheckpointMenu.IsOpen || InventoryMenu.IsOpen || ShopMenu.IsOpen;
 }

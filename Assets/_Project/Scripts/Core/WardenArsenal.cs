@@ -99,8 +99,10 @@ public static class WardenArsenal
     /// <summary>A baked unit mesh for <paramref name="kind"/> (variant wraps), or null.</summary>
     public static Mesh Get(ArsenalKind kind, int variant)
     {
-        if (!Has(kind)) return null;
         var list = Variants(kind);
+        // A real prefab may exist but fail its mesh/bounds check. In that case
+        // an empty bake must fall through to the procedural blade, not modulo zero.
+        if (list.Length == 0 || Material == null) return null;
         if (variant < 0) variant = Random.Range(0, list.Length);
         return list[variant % list.Length];
     }

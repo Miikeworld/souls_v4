@@ -333,7 +333,7 @@ public sealed partial class BossLord
             if (m.special) w *= 1.4f;
             if (behind) w *= m.turner ? 3.5f : 0.3f;
             if (air) w *= m.antiAir ? 6f : 0.5f;
-            if (kiting || healing) w *= m.gapCloser ? 4f : 0.35f;
+            if (kiting || healing) w *= m.gapCloser ? 4f : m.rangedPressure ? 2.4f : 0.35f;
             else if (m.gapCloser && dist < 6f) w *= 0.4f;
             if (m.tag == "guard") w *= PlayerPressing || pressure > 1.2f ? 3f : 0.15f;
             if (m.tag == "step") w *= dist < 2f || pressure > 1.5f ? 2.2f : 0.2f;
@@ -660,7 +660,6 @@ public sealed partial class BossLord
             HitFx.Spawn(at, deflect, 1.2f, WardenFx.PaleRed);
             WardenAudio.Play("metal", at, 1f, 1.15f);
             WardenAudio.Play("shing", at, 0.7f, 0.9f);
-            WardenFx.HitStop(0.07f);
             playerAttack?.Cancel();
             WardenHazard.Shove(transform.position, 1.2f, 0.18f);
             Play(GuardAcceptId, 0.04f, 1.2f);
@@ -676,15 +675,15 @@ public sealed partial class BossLord
     /// <summary>Where to throw from <paramref name="from"/> at <paramref name="speed"/> so it meets
     /// you if you keep running — scaled by <paramref name="bias"/> (1 = exact lead, 0 = where
     /// you are now, &gt;1 = ahead of you) so a volley brackets a straight-line sprint.</summary>
-    private Vector3 LeadAim(Vector3 from, float speed, float bias = 1f)
+    private Vector3 LeadAim(Vector3 from, float speed, float bias = 1f, float windup = 0f)
     {
         var chest = WardenHazard.Chest;
         if (playerLoco == null || speed <= 0f) return chest;
         var v = Vector3.ProjectOnPlane(playerLoco.ActualPlanarVelocity, Vector3.up);
         if (v.magnitude > 9f) v = v.normalized * 9f;
-        var t = Vector3.Distance(from, chest) / speed;
+        var t = windup + Vector3.Distance(from, chest) / speed;
         // One refinement pass: the lead point moves the travel time.
-        t = Vector3.Distance(from, chest + v * t) / speed;
+        t = windup + Vector3.Distance(from, chest + v * t) / speed;
         return chest + v * t * bias;
     }
 
@@ -826,7 +825,6 @@ public sealed partial class BossLord
         WardenFx.Chips(g, Mathf.RoundToInt(10 * s), 1.4f, Vector3.up * 0.35f, 0.85f, DustChip, 2.6f);
         WardenFx.Cracks(land, heavy ? 6 : 5, 1.6f * s, WardenFx.Crimson, 0.16f, 1.2f);
         WardenFx.Shake(heavy ? 0.4f : 0.26f);
-        WardenFx.HitStop(0.06f);
         WardenAudio.Play("slam", land, 1f, 0.8f);
         if (heavy) WardenAudio.Play("sub", land, 0.9f, 1f);
         Sanctum?.StrikeRadius(land, radius + 1f, 1.2f);
@@ -834,7 +832,7 @@ public sealed partial class BossLord
         if (heavy)
         {
             yield return Wait(0.3f);
-            GroundWave.Spawn(land, transform.forward, 360f, OuterReach, 10f, 0.9f, 18f);
+            GroundWave.Spawn(land, transform.forward, 360f, WaveReach(land), 10f, 0.9f, 18f);
             WardenAudio.Play("pulse", land, 0.9f, 1f);
         }
         IgnorePlayer(false);
@@ -888,9 +886,10 @@ public sealed partial class BossLord
             var bias = i % 3 == 1 ? 0.6f : i % 3 == 2 ? -0.4f : 0f;
             var aim = WardenHazard.Chest + lead * (1f + bias);
             var dir = (aim - w.Tip).normalized;
-            WardenFx.Line(new[] { FloorPoint(w.Tip) + Vector3.up * 0.05f, FloorPoint(aim) + FlatDir(dir) * 3f + Vector3.up * 0.05f },
+            var travelDistance = ProjectileReach(w.Tip, dir, 40f);
+            WardenFx.Line(new[] { FloorPoint(w.Tip) + Vector3.up * 0.05f, FloorPoint(w.Tip + dir * travelDistance) + Vector3.up * 0.05f },
                           WardenFx.Crimson, 0.05f, 0.3f, 0.04f, 0.5f);
-            w.Fire(dir, speed, phase == 2 ? 20f : 16f, 40f, w.Kind == ArsenalKind.Axe ? 900f : 0f);
+            w.Fire(dir, speed, phase == 2 ? 20f : 16f, travelDistance, w.Kind == ArsenalKind.Axe ? 900f : 0f);
             yield return Wait(phase == 2 ? 0.14f : 0.2f, 160f);
         }
         pose?.Clear(0.25f);

@@ -1,0 +1,13 @@
+CoreSanctum: pose unchanged=True,   m_LocalRotation: {x: 0, y: -0, z: -0, w: 1}\n  m_LocalPosition: {x: 30.8, y: -0.050000012, z: 151.15}\n  m_LocalScale: {x: 1, y: 1, z: 1}
+Checkpoint Sanctum: pose unchanged=True,   m_LocalRotation: {x: 0, y: -0, z: -0, w: 1}\n  m_LocalPosition: {x: 34.2, y: -0.050000012, z: 92.7}\n  m_LocalScale: {x: 1, y: 1, z: 1}
+FogGate2: pose unchanged=True,   m_LocalRotation: {x: 0, y: -0, z: -0, w: 1}\n  m_LocalPosition: {x: 30.8, y: 1.55, z: 118.149994}\n  m_LocalScale: {x: 1, y: 1, z: 1}
+CoreSanctum: before=1, after=1
+Burning Kingdom Atmosphere: before=1, after=1
+Burning Kingdom skyline: before=1, after=1
+City fire 00: before=1, after=1
+Boss fields differences: InputObject                     SideIndicator
+-----------                     -------------
+  sanctum: {fileID: 275981521}  =>
+  sanctum: {fileID: 1956464689} <=
+Assets/_Project/Animations/BossLordBase.controller: SHA256 FB73221E189F042AEEA08FC7E5AE585F787091BE2216344E73A390961A01C2AD
+Assets/_Project/BossPolish/BossSword.prefab: SHA256 69FD13D04030ED7F06648A1002E6E14E1B22FF82BDD6DDA7D4A85188E65676D7

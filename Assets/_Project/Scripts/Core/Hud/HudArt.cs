@@ -893,9 +893,66 @@ public static class HudArt
             "..........H...",
             "..............",
         },
+        // ---- gun arts (Q slots) — pistols in steel, Core-violet shots ----
+        ["GunAround"] = new[] // two pistols back to back inside a violet spin ring
+        {
+            "....bbbbbb....",
+            "..bb......bb..",
+            ".b..........b.",
+            "b..SSSS......b",
+            "b.SsssY......b",
+            "b..Ss.........",
+            "b..Ss....sS..b",
+            "b........sS..b",
+            "b......YsssS.b",
+            "b.......SSSS.b",
+            ".b..........b.",
+            "..bb......bb..",
+            "....bbbbbb....",
+            "..............",
+        },
+        ["GunTwin"] = new[] // two pistols firing forward, stacked
+        {
+            "..............",
+            ".SSSSSSS.c....",
+            ".SsssssYccc...",
+            ".Ss..S...c....",
+            ".Ss...........",
+            ".Ss...........",
+            "..............",
+            ".SSSSSSS.c....",
+            ".SsssssYccc...",
+            ".Ss..S...c....",
+            ".Ss...........",
+            ".Ss...........",
+            "..............",
+            "..............",
+        },
+        ["GunLone"] = new[] // one heavy pistol with a muzzle flash and a long tracer
+        {
+            "..............",
+            "..............",
+            "...........Y..",
+            "..SSSSSSSS.YO.",
+            "..SsssssssYOOY",
+            "..SsssssssYcbb",
+            "..Ss..S....YO.",
+            "..Ss.SS....Y..",
+            "..Ss..........",
+            "..Ss..........",
+            "..SS..........",
+            "..............",
+            "..............",
+            "..............",
+        },
     };
 
     public static IEnumerable<string> SkillIds => SkillRows.Keys;
+
+    private static readonly (string name, string icon)[] SkillNameAliases =
+    {
+        ("BulletWaltz", "GunAround"), ("TwinVolley", "GunTwin"), ("LoneBarrel", "GunLone"),
+    };
 
     /// <summary>True when <paramref name="id"/> or the art's name (spaces
     /// stripped) names a drawn skill icon.</summary>
@@ -903,6 +960,9 @@ public static class HudArt
     {
         if (!string.IsNullOrEmpty(id) && SkillRows.ContainsKey(id)) { key = id; return true; }
         var flat = (fullName ?? "").Replace(" ", "");
+        // Menus resolve by display name only — gun combos map onto their icons.
+        foreach (var (name, icon) in SkillNameAliases)
+            if (flat.StartsWith(name, System.StringComparison.OrdinalIgnoreCase)) { key = icon; return true; }
         foreach (var k in SkillRows.Keys)
             if (string.Equals(k, flat, System.StringComparison.OrdinalIgnoreCase)) { key = k; return true; }
         key = null;

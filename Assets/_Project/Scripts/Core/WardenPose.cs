@@ -21,11 +21,16 @@ using UnityEngine;
 [DefaultExecutionOrder(60)]
 public sealed class WardenPose : MonoBehaviour
 {
-    public enum Kind { None, Overhead, Planted, RaiseHand, Drag, Thrust, Coil }
+    public enum Kind { None, Overhead, Planted, RaiseHand, Drag, Thrust, Coil, SuppressCore, Kneel }
+    private Vector3 lookPoint;
+    private float lookWeight;
+    public void LookAt(Vector3 point, float weight = 0.8f) { lookPoint = point; lookWeight = weight; }
 
     private Animator anim;
     private Transform frame;           // the boss root — poses are authored in its space
     private Transform handR, handL, spine, head, sword;
+    private Transform hips, thighR, kneeR, ankleR, thighL, kneeL, ankleL;
+    private float hipsHeight = 0.52f;
     private Kind kind;
     private float weight, target, rate = 6f;
     private Vector3 plantPoint;
@@ -51,6 +56,10 @@ public sealed class WardenPose : MonoBehaviour
         spine = anim.GetBoneTransform(HumanBodyBones.Spine);
         head = anim.GetBoneTransform(HumanBodyBones.Head);
         if (head != null) headLocalY = Mathf.Max(0.5f, transform.InverseTransformPoint(head.position).y);
+        hips = anim.GetBoneTransform(HumanBodyBones.Hips);
+        thighR = anim.GetBoneTransform(HumanBodyBones.RightUpperLeg); kneeR = anim.GetBoneTransform(HumanBodyBones.RightLowerLeg); ankleR = anim.GetBoneTransform(HumanBodyBones.RightFoot);
+        thighL = anim.GetBoneTransform(HumanBodyBones.LeftUpperLeg); kneeL = anim.GetBoneTransform(HumanBodyBones.LeftLowerLeg); ankleL = anim.GetBoneTransform(HumanBodyBones.LeftFoot);
+        if (hips != null) hipsHeight = (hips.position.y - frame.position.y) / H;
     }
 
     /// <summary>The weapon in the right hand (its pivot is the grip, +Y the blade).</summary>
@@ -102,6 +111,7 @@ public sealed class WardenPose : MonoBehaviour
     /// <summary>Snap off (resets, deaths).</summary>
     public void Kill()
     {
+        lookWeight = 0f;
         target = weight = 0f;
         kind = Kind.None;
     }
@@ -121,6 +131,8 @@ public sealed class WardenPose : MonoBehaviour
     private void OnAnimatorIK(int layerIndex)
     {
         if (anim == null || handR == null) return;
+        anim.SetLookAtWeight(lookWeight, 0.12f, 0.8f, 0f, 0.7f);
+        if (lookWeight > 0f) anim.SetLookAtPosition(lookPoint);
         if (weight <= 0.001f || kind == Kind.None)
         {
             Zero();
@@ -131,6 +143,8 @@ public sealed class WardenPose : MonoBehaviour
         }
         goalSampled = false;
         var w = Mathf.SmoothStep(0f, 1f, weight);
+        anim.SetIKPositionWeight(AvatarIKGoal.RightFoot, 0f); anim.SetIKPositionWeight(AvatarIKGoal.LeftFoot, 0f);
+        anim.SetIKHintPositionWeight(AvatarIKHint.RightKnee, 0f); anim.SetIKHintPositionWeight(AvatarIKHint.LeftKnee, 0f);
         PoseTargets(out var swordDir, out var grip, out var wR, out var leftPos, out var wL, out var elbowR, out var elbowL,
                     out var leanDeg, out var twistDeg);
         lean = leanDeg * w;
@@ -138,7 +152,8 @@ public sealed class WardenPose : MonoBehaviour
         // Pre-compensate the spine rotation LateUpdate adds, so the hands land on target.
         leanPivot = spine != null ? spine.position : frame.position + Vector3.up * H * 0.5f;
         var inv = Quaternion.Inverse(LeanRotation());
-        Vector3 Comp(Vector3 p) => leanPivot + inv * (p - leanPivot);
+        Vector3 Comp(Vector3 p) => leanPivot + inv * (p - leanPivot)
+            + (kind == Kind.Kneel ? Vector3.up * H * 0.29f * w : Vector3.zero);
 
         if (wR > 0f && sword != null && offsetKnown && goalKnown)
         {
@@ -195,6 +210,24 @@ public sealed class WardenPose : MonoBehaviour
         elbowL = Local(-0.42f, 0.8f, 0f);
         switch (kind)
         {
+            case Kind.Kneel:
+                swordDir = Vector3.down;
+                grip = Local(0.2f, 0.06f, 0.28f);
+                wR = 0.8f;
+                left = Local(-0.03f, 0.47f, 0.15f);
+                elbowR = Local(0.38f, 0.3f, 0.22f);
+                elbowL = Local(-0.3f, 0.38f, 0.2f);
+                leanDeg = 12f;
+                break;
+            case Kind.SuppressCore:
+                swordDir = Dir(0f, -1f, 0.2f);
+                grip = Local(0.3f, 0.5f, 0.1f);
+                wR = 0f;
+                left = Local(0.04f, 0.8f, 0.2f);
+                elbowL = Local(-0.35f, 0.67f, 0.32f);
+                leanDeg = 14f;
+                twistDeg = -8f;
+                break;
             case Kind.Overhead:
                 // Straight up, a hair back: the read of the move to fear.
                 swordDir = Dir(0f, 1f, -0.1f);
@@ -282,6 +315,8 @@ public sealed class WardenPose : MonoBehaviour
 
     private void Zero()
     {
+        anim.SetIKPositionWeight(AvatarIKGoal.RightFoot, 0f); anim.SetIKPositionWeight(AvatarIKGoal.LeftFoot, 0f);
+        anim.SetIKHintPositionWeight(AvatarIKHint.RightKnee, 0f); anim.SetIKHintPositionWeight(AvatarIKHint.LeftKnee, 0f);
         anim.SetIKPositionWeight(AvatarIKGoal.RightHand, 0f);
         anim.SetIKRotationWeight(AvatarIKGoal.RightHand, 0f);
         anim.SetIKPositionWeight(AvatarIKGoal.LeftHand, 0f);
@@ -289,6 +324,20 @@ public sealed class WardenPose : MonoBehaviour
         anim.SetIKHintPositionWeight(AvatarIKHint.RightElbow, 0f);
         anim.SetIKHintPositionWeight(AvatarIKHint.LeftElbow, 0f);
         lean = twist = 0f;
+    }
+
+    private static void BendLeg(Transform upper, Transform lower, Transform foot, Vector3 goal, Vector3 hint, float blend)
+    {
+        if (upper == null || lower == null || foot == null) return;
+        goal = Vector3.Lerp(foot.position, goal, blend);
+        var l1 = Vector3.Distance(upper.position, lower.position); var l2 = Vector3.Distance(lower.position, foot.position);
+        var delta = goal - upper.position; var d = Mathf.Clamp(delta.magnitude, 0.01f, l1 + l2 - 0.001f);
+        var axis = delta.normalized;
+        var along = (l1 * l1 - l2 * l2 + d * d) / (2f * d);
+        var bend = Vector3.ProjectOnPlane(hint - upper.position, axis).normalized;
+        var joint = upper.position + axis * along + bend * Mathf.Sqrt(Mathf.Max(0f, l1 * l1 - along * along));
+        upper.rotation = Quaternion.FromToRotation(lower.position - upper.position, joint - upper.position) * upper.rotation;
+        lower.rotation = Quaternion.FromToRotation(foot.position - lower.position, goal - lower.position) * lower.rotation;
     }
 
     private void LateUpdate()
@@ -303,6 +352,15 @@ public sealed class WardenPose : MonoBehaviour
             LearnGrip();
         }
         goalSampled = false;
+        if (kind == Kind.Kneel && weight > 0.001f && hips != null)
+        {
+            // Own the skeleton after animation, with grounding suspended by the
+            // story. A fixed root-relative pelvis height also holds at speed 0.
+            var w = Mathf.SmoothStep(0f, 1f, weight);
+            var p = hips.position; p.y = frame.position.y + H * (hipsHeight - 0.29f * w); hips.position = p;
+            BendLeg(thighR, kneeR, ankleR, Local(0.13f, 0.075f, -0.25f), Local(0.13f, 0.04f, 0.13f), w);
+            BendLeg(thighL, kneeL, ankleL, Local(-0.13f, 0.075f, 0.3f), Local(-0.13f, 0.3f, 0.32f), w);
+        }
         if (spine != null && (Mathf.Abs(lean) > 0.01f || Mathf.Abs(twist) > 0.01f))
         {
             var rot = LeanRotation();

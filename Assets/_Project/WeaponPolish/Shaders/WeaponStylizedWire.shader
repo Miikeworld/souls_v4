@@ -12,6 +12,11 @@ Shader "Universal Render Pipeline/Stylized Weapon Wire"
   _OutlineThickness("Outline Thickness (pixels)",Range(0,4))=0.9
   _OutlineColor("Outline Color",Color)=(0.025,0.021,0.035,1)
   _EmissionStrength("Arcane Emission Strength",Range(0,5))=1.2
+  [HideInInspector] _WardenDarkening("Warden region shutdown",Float)=0
+  [HideInInspector] _WardenBody0("Warden shoulder",Vector)=(0,0,0,0)
+  [HideInInspector] _WardenBody1("Warden arm",Vector)=(0,0,0,0)
+  [HideInInspector] _WardenBody2("Warden chest",Vector)=(0,0,0,0)
+  [HideInInspector] _WardenBody3("Warden helmet",Vector)=(0,0,0,0)
   _EmissionMask("Painted Energy Mask",2D)="black"{}
   [HDR] _EmissionColor("Energy Colour",Color)=(1,1,1,1)
   _FaceWireStrength("Face Topology Multiplier",Range(0,1))=0
@@ -36,7 +41,8 @@ Shader "Universal Render Pipeline/Stylized Weapon Wire"
    TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap); TEXTURE2D(_EmissionMask); SAMPLER(sampler_EmissionMask);
    CBUFFER_START(UnityPerMaterial)
     float4 _BaseMap_ST,_BaseColor,_WireTint,_OutlineColor,_EmissionColor;
-    float _WireStrength,_WireThickness,_CelThreshold,_ShadowStrength,_OutlineThickness,_EmissionStrength,_FaceWireStrength;
+    float _WireStrength,_WireThickness,_CelThreshold,_ShadowStrength,_OutlineThickness,_EmissionStrength,_FaceWireStrength,_WardenDarkening;
+    float4 _WardenBody0,_WardenBody1,_WardenBody2,_WardenBody3;
    CBUFFER_END
    struct Attributes{float4 positionOS:POSITION;float3 normalOS:NORMAL;float2 uv:TEXCOORD0;float4 wireData:COLOR;};
    struct Varyings{float4 positionCS:SV_POSITION;float3 positionWS:TEXCOORD0;float3 normalWS:TEXCOORD1;float2 uv:TEXCOORD2;float3 bary:TEXCOORD3;float fog:TEXCOORD4;float4 polygonEdges:TEXCOORD5;};
@@ -60,6 +66,17 @@ Shader "Universal Render Pipeline/Stylized Weapon Wire"
     half shadow=lerp(1-_ShadowStrength,1,sun.shadowAttenuation);
     half3 lighting=saturate(SampleSH(normal)*0.55+sun.color*0.80+0.20)*band*shadow;
     half energy=SAMPLE_TEXTURE2D(_EmissionMask,sampler_EmissionMask,i.uv).r;
+    if (_WardenDarkening > 0)
+    {
+        float closest=distance(i.positionWS,_WardenBody0.xyz); float region=0.2;
+        float d=distance(i.positionWS,_WardenBody1.xyz); if(d<closest){closest=d;region=0.4;}
+        d=distance(i.positionWS,_WardenBody2.xyz); if(d<closest){closest=d;region=0.6;}
+        d=distance(i.positionWS,_WardenBody3.xyz); if(d<closest){region=0.8;}
+        float off=smoothstep(region-0.06,region,_WardenDarkening);
+        float crimson=smoothstep(0.1,0.35,base.r-max(base.g,base.b));
+        base=lerp(base,dot(base,half3(0.299,0.587,0.114)).xxx*0.3,off*crimson);
+        energy*=1-off;
+    }
     float3 derivative=max(fwidth(i.bary.xyz),float3(0.0001,0.0001,0.0001));
     float3 heights=1/derivative;
     float3 pixels=i.bary.xyz/derivative;

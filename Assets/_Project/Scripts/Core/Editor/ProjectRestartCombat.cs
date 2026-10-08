@@ -172,10 +172,51 @@ public static class ProjectRestartCombat
         ProjectRestartPlunge.CalibrateBladeSet(bigSword);
         TuneWeaponFeel(bigSword);
         ProjectRestartPlunge.Configure(controller);
+        // Also owned by Setup Fast Crowd Combat; repeated here so either tool repairs
+        // a layer whose state machine went missing.
+        EnsureUpperBodyLayer(controller);
 
         EditorUtility.SetDirty(controller);
         AssetDatabase.SaveAssets();
         Debug.Log("[ProjectRestart] Combat locomotion setup PASS: CombatMove 2D walk blend, CombatSprint, CLazy quickstep dodges, Attack1-7 combo states, Locked/Sprinting/MoveX/MoveY params, WeaponSets + WeaponSocket/DodgeController/AttackController on player, Health on Targetables. Verify strafe + dodge + combo in Play Mode.");
+    }
+
+    /// <summary>The Q library is serialized per scene — after the gun-art swap
+    /// every playable scene still lists the archived arts. Opens each live
+    /// scene (backups/retired scenes skipped), re-syncs its casters' library +
+    /// slots, saves, and returns to the scene you started in. Run Setup Fast
+    /// Crowd Combat first so the gun states and assets exist.</summary>
+    [MenuItem("Tools/Project Restart/Gun Arts/Sync Art Library In All Scenes")]
+    public static void SyncArtLibraryAllScenes()
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling || EditorApplication.isUpdating)
+        {
+            Debug.LogWarning("[ProjectRestart] Exit Play Mode and wait for import/compilation before syncing art libraries.");
+            return;
+        }
+        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+        var arts = EnsureArtAssets();
+        var start = SceneManager.GetActiveScene().path;
+        var scenes = AssetDatabase.FindAssets("t:Scene", new[] { "Assets/_Project/Scenes" })
+            .Select(AssetDatabase.GUIDToAssetPath)
+            .Where(p => !p.Contains("_Before") && !p.Contains("Retired") && !p.Contains("/Archive/"))
+            .ToArray();
+        foreach (var path in scenes)
+        {
+            if (!File.ReadAllText(path).Contains("techniqueNeutral:")) continue; // no WeaponArtCaster
+            var scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
+            var casters = UnityEngine.Object.FindObjectsByType<WeaponArtCaster>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            foreach (var caster in casters)
+            {
+                var so = new SerializedObject(caster);
+                SyncLibrary(so, arts);
+                so.ApplyModifiedPropertiesWithoutUndo();
+            }
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+            Debug.Log($"[ProjectRestart] Art library synced in {path} ({casters.Length} caster(s)).");
+        }
+        if (!string.IsNullOrEmpty(start)) EditorSceneManager.OpenScene(start, OpenSceneMode.Single);
     }
 
     [MenuItem("Tools/Project Restart/Setup Fast Crowd Combat")]
@@ -1431,6 +1472,9 @@ public static class ProjectRestartCombat
         public ActionFamily family;             // default Art; M_Big_Sword pack → Technique; launcher/aerial/ult set per row
         public AimPolicy aim;                   // default MovementLed; set TargetLed/LaunchSession per row
         public ReactionProfile reaction = ReactionProfile.Sweep;
+        public string state;                    // explicit Base Layer state; null = positional ArtN (see StateName)
+        public GunHold guns;                    // gun art: pistols shown, bullets fired at `shots`
+        public (float t, GunHand hand)[] shots;
         public sealed class Proj                 // null = no projectile
         {
             public string fx; public float t = 0.45f, speed = 20f, dmg = 20f, life = 2f, spread = 12f;
@@ -1440,97 +1484,73 @@ public static class ProjectRestartCombat
 
     private static readonly ArtRow[] ArtTable =
     {
-        new ArtRow { // wide energy arc ??the bread-and-butter slash
-            clip = "atk_energy01", pack = MkHuman, name = "Arc Blade", shortName = "ARC", icon = "ArcBlade", cost = 15f, aim = AimPolicy.TargetLed,
-            dmg = 30f, hitstop = 0.05f, windows = new[] { new Vector2(0.32f, 0.55f) },
-            fx = new[]
-            {
-                (0.05f, "FX_Wind_Streaks_01", "root", 0, 0f, 0f, 0f),
-                (0.30f, "EnergyPush_FX", "handR", 2, 0f, 0.2f, 0f),
-            },
-            sfx = new[] { (0.28f, "art.slash") },
+        // ---- Gun arts (the Q slots). Three combos, one slot each: Q plays
+        // step 1, Q again while it runs queues the next step (row.follow),
+        // like the normal attack string. Ninja-pack humanoid takes (UnityChan
+        // "Insane Gunner" moves), already baked in place. Shot times are recoil
+        // peaks measured from each take in Blender (hand flick relative to the
+        // chest while that arm is extended) — provisional, tune per asset.
+        // Explicit state names keep the big-sword rows on Art10+.
+        new ArtRow { // spinning two-gun spray — bullets follow the arms all round
+            clip = "TwoGun_AroundAttack_Combo_1", pack = NjHuman, state = "GunAround1", name = "Bullet Waltz", shortName = "WALTZ", icon = "GunAround",
+            guns = GunHold.Two, cost = 12f, dmg = 7f, poise = 4f, follow = "Bullet Waltz II", aim = AimPolicy.MovementLed,
+            shots = new[] { (0.085f, GunHand.Right), (0.136f, GunHand.Left), (0.542f, GunHand.Right), (0.61f, GunHand.Left), (0.729f, GunHand.Right) },
         },
-        new ArtRow { // lunging pierce ??authored travel carries the rush
-            clip = "atk_energy03", pack = MkHuman, name = "Radiant Rush", shortName = "RUSH", icon = "RadiantRush", cost = 20f,
-            dmg = 34f, range = 3.5f, hitstop = 0.05f, windows = new[] { new Vector2(0.40f, 0.65f) },
-            fx = new[]
-            {
-                (0.02f, "FX_Wind_Streaks_01", "root", 4, 0f, 0f, 0f),
-                (0.38f, "EnergyPush_FX", "handR", 4, 0f, 0.25f, 0f),
-            },
-            sfx = new[] { (0.10f, "art.rush"), (0.38f, "art.slash") },
+        new ArtRow {
+            clip = "TwoGun_AroundAttack_Combo_2", pack = NjHuman, state = "GunAround2", name = "Bullet Waltz II", shortName = "WALTZ", icon = "GunAround",
+            guns = GunHold.Two, cost = 5f, dmg = 7f, poise = 4f, follow = "Bullet Waltz III", aim = AimPolicy.MovementLed,
+            shots = new[] { (0.12f, GunHand.Both), (0.21f, GunHand.Both), (0.28f, GunHand.Both), (0.627f, GunHand.Left), (0.712f, GunHand.Right), (0.831f, GunHand.Right) },
         },
-        new ArtRow { // heavy overhead ??the punish button
-            clip = "atk_overhandslash", pack = MkHuman, name = "Starfall Slam", shortName = "SLAM", icon = "StarfallSlam", cost = 28f,
-            dmg = 46f, poise = 45f, arc = 120f, shake = 0.45f, hitstop = 0.1f,
-            windows = new[] { new Vector2(0.45f, 0.68f) },
-            fx = new[]
-            {
-                (0.42f, "FX_Lightning_Background_01", "root", 3, 0f, 0.4f, 0.1f),
-                (0.44f, "Sparks_FX", "handR", 0, 0f, 0f, 0f),
-            },
-            sfx = new[] { (0.42f, "art.slam") },
+        new ArtRow {
+            clip = "TwoGun_AroundAttack_Combo_3", pack = NjHuman, state = "GunAround3", name = "Bullet Waltz III", shortName = "WALTZ", icon = "GunAround",
+            guns = GunHold.Two, cost = 5f, dmg = 8f, poise = 5f, follow = "Bullet Waltz IV", aim = AimPolicy.MovementLed,
+            shots = new[] { (0.098f, GunHand.Left), (0.213f, GunHand.Left), (0.66f, GunHand.Both), (0.803f, GunHand.Right) },
         },
-        new ArtRow { // channelled fire aura ??the pack ships start/loop/end
-            clip = "atk_energy09_start", pack = MkHuman, name = "Solar Sigil", shortName = "SIGIL", icon = "SolarSigil", cost = 25f,
-            dmg = 14f, poise = 8f, range = 3.2f, arc = 360f, speed = 1f, hitstop = 0.04f,
-            loopClip = "atk_energy09_loop", loopEndClip = "atk_energy09_end",
-            loopMax = 2.2f, manaPerSec = 14f, loopInterval = 0.4f,
-            fx = new[]
-            {
-                (0.15f, "FX_Runes", "root", 3, 0f, 0f, 0f),
-                (0.90f, "Fire_Circle_FX", "root", 0, 3f, 0f, 0f), // outlives into the loop
-            },
-            sfx = new[] { (0.10f, "art.channel") },
+        new ArtRow { // finisher: arms out, a steady stream through the held spin
+            clip = "TwoGun_AroundAttack_Combo_4", pack = NjHuman, state = "GunAround4", name = "Bullet Waltz IV", shortName = "WALTZ", icon = "GunAround",
+            guns = GunHold.Two, cost = 6f, dmg = 9f, poise = 7f, aim = AimPolicy.MovementLed,
+            shots = new[] { (0.15f, GunHand.Left), (0.237f, GunHand.Right), (0.32f, GunHand.Left), (0.40f, GunHand.Right), (0.48f, GunHand.Left), (0.56f, GunHand.Right), (0.64f, GunHand.Both) },
         },
-        new ArtRow { // dagger fan ??the ranged poke
-            clip = "daggerthrow_01", pack = NjHuman, name = "Phantom Daggers", shortName = "DAGR", icon = "PhantomDaggers", cost = 18f,
-            dmg = 8f, poise = 5f, range = 2f, hitstop = 0.03f, windows = new[] { new Vector2(0.30f, 0.42f) },
-            proj = new ArtRow.Proj { fx = "Magic_Missile_FX", t = 0.42f, count = 3, spread = 14f, dmg = 16f, homing = true },
-            fx = new[] { (0.40f, "EnergyPull_FX", "handL", 5, 0f, 0f, 0f) },
-            sfx = new[] { (0.40f, "art.throw") },
+        new ArtRow { // twin pistols, forward volleys
+            clip = "TwoGun_attack03", pack = NjHuman, state = "GunTwin1", name = "Twin Volley", shortName = "TWIN", icon = "GunTwin",
+            guns = GunHold.Two, cost = 10f, dmg = 9f, poise = 6f, follow = "Twin Volley II", aim = AimPolicy.TargetLed,
+            shots = new[] { (0.10f, GunHand.Both), (0.30f, GunHand.Left), (0.45f, GunHand.Right), (0.775f, GunHand.Right), (0.825f, GunHand.Left) },
         },
-        new ArtRow { // blink strike ??authored XZ is the teleport step
-            clip = "teleport_start", pack = NjHuman, name = "Shadowstep Cut", shortName = "SHDW", icon = "ShadowstepCut", cost = 24f,
-            dmg = 36f, poise = 30f, range = 2.5f, arc = 120f, speed = 1f, hitstop = 0.06f,
-            windows = new[] { new Vector2(0.50f, 0.80f) },
-            loopEndClip = "teleport_end",
-            fx = new[]
-            {
-                (0.02f, "Smoke_Large_FX", "root", 5, 0f, 0f, 0f),
-                (0.55f, "EnergyPull_FX", "handR", 5, 0f, 0.2f, 0f),
-            },
-            sfx = new[] { (0.02f, "art.teleport"), (0.50f, "art.slash") },
+        new ArtRow {
+            clip = "TwoGun_attack04", pack = NjHuman, state = "GunTwin2", name = "Twin Volley II", shortName = "TWIN", icon = "GunTwin",
+            guns = GunHold.Two, cost = 4f, dmg = 9f, poise = 6f, follow = "Twin Volley III", aim = AimPolicy.TargetLed,
+            shots = new[] { (0.12f, GunHand.Both), (0.405f, GunHand.Both), (0.676f, GunHand.Right) },
         },
-        new ArtRow { // spinning multi-kick ??crowd control
-            clip = "atk_02", pack = NjHuman, name = "Cyclone Kick", shortName = "CYCL", icon = "CycloneKick", cost = 22f,
-            dmg = 18f, arc = 300f, hitstop = 0.05f, windows = new[] { new Vector2(0.22f, 0.42f), new Vector2(0.50f, 0.72f) },
-            fx = new[] { (0.20f, "Magic_Swirl_FX", "root", 2, 0f, 0.15f, 0f) },
-            sfx = new[] { (0.20f, "art.spin") },
+        new ArtRow {
+            clip = "TwoGun_attack05", pack = NjHuman, state = "GunTwin3", name = "Twin Volley III", shortName = "TWIN", icon = "GunTwin",
+            guns = GunHold.Two, cost = 4f, dmg = 10f, poise = 7f, follow = "Twin Volley IV", aim = AimPolicy.TargetLed,
+            shots = new[] { (0.07f, GunHand.Right), (0.194f, GunHand.Both), (0.30f, GunHand.Left), (0.435f, GunHand.Both) },
         },
-        new ArtRow { // palm-thrust burst ??fast stagger
-            clip = "atk_04", pack = NjHuman, name = "Dragon Palm", shortName = "PALM", icon = "DragonPalm", cost = 26f,
-            dmg = 40f, poise = 50f, arc = 90f, shake = 0.35f, hitstop = 0.08f,
-            windows = new[] { new Vector2(0.38f, 0.60f) },
-            fx = new[]
-            {
-                (0.36f, "EnergyPush_FX", "handR", 1, 0f, 0.3f, 0.06f),
-                (0.38f, "Sparks_FX", "handR", 0, 0f, 0f, 0f),
-            },
-            sfx = new[] { (0.36f, "art.palm") },
+        new ArtRow { // finisher: rapid alternating fire
+            clip = "TwoGun_attack06", pack = NjHuman, state = "GunTwin4", name = "Twin Volley IV", shortName = "TWIN", icon = "GunTwin",
+            guns = GunHold.Two, cost = 5f, dmg = 11f, poise = 9f, aim = AimPolicy.TargetLed,
+            shots = new[] { (0.07f, GunHand.Right), (0.161f, GunHand.Right), (0.21f, GunHand.Left), (0.274f, GunHand.Both), (0.355f, GunHand.Left), (0.387f, GunHand.Right), (0.435f, GunHand.Left) },
         },
-        new ArtRow { // toxic skull bloom — the reference's green AoE cast: full-circle
-            // sweep, skull cluster pops outward, poison-green numerals, bloom spike.
-            clip = "M_katana_Blade@Skill_I", name = "Toxic Chorus", shortName = "TOX", icon = "ToxicSkull", cost = 30f,
-            dmg = 24f, poise = 20f, range = 4.2f, arc = 360f, speed = 1f, hitstop = 0.05f,
-            windows = new[] { new Vector2(0.38f, 0.62f) },
-            bake = true, kind = DamageKind.Poison, bloom = 1.6f,
-            fx = new[]
-            {
-                (0.34f, "FX_Poison_Green_01", "root", 0, 2.2f, 0.15f, 0f),  // ground miasma outlives the burst
-                (0.38f, "FX_ToxicSkulls", "root", 0, 1.5f, 0.3f, 0.08f),   // skull ring on the hit window
-            },
-            sfx = new[] { (0.36f, "art.channel") },
+        new ArtRow { // one heavy pistol — fewer, harder shots (right hand: the
+            // left arm folds free in these takes)
+            clip = "Gun_attack03", pack = NjHuman, state = "GunLone1", name = "Lone Barrel", shortName = "LONE", icon = "GunLone",
+            guns = GunHold.One, cost = 10f, dmg = 13f, poise = 10f, follow = "Lone Barrel II", aim = AimPolicy.TargetLed,
+            shots = new[] { (0.06f, GunHand.Right), (0.194f, GunHand.Right), (0.403f, GunHand.Right), (0.731f, GunHand.Right), (0.836f, GunHand.Right) },
+        },
+        new ArtRow {
+            clip = "Gun_attack04", pack = NjHuman, state = "GunLone2", name = "Lone Barrel II", shortName = "LONE", icon = "GunLone",
+            guns = GunHold.One, cost = 4f, dmg = 13f, poise = 10f, follow = "Lone Barrel III", aim = AimPolicy.TargetLed,
+            shots = new[] { (0.07f, GunHand.Right), (0.164f, GunHand.Right), (0.213f, GunHand.Right), (0.377f, GunHand.Right), (0.738f, GunHand.Right) },
+        },
+        new ArtRow {
+            clip = "Gun_attack05", pack = NjHuman, state = "GunLone3", name = "Lone Barrel III", shortName = "LONE", icon = "GunLone",
+            guns = GunHold.One, cost = 4f, dmg = 14f, poise = 11f, follow = "Lone Barrel IV", aim = AimPolicy.TargetLed,
+            shots = new[] { (0.07f, GunHand.Right), (0.246f, GunHand.Right), (0.639f, GunHand.Right), (0.754f, GunHand.Right), (0.836f, GunHand.Right) },
+        },
+        new ArtRow { // finisher: three heavy rounds
+            clip = "Gun_attack06", pack = NjHuman, state = "GunLone4", name = "Lone Barrel IV", shortName = "LONE", icon = "GunLone",
+            guns = GunHold.One, cost = 5f, dmg = 20f, poise = 18f, aim = AimPolicy.TargetLed,
+            shots = new[] { (0.233f, GunHand.Right), (0.326f, GunHand.Right), (0.814f, GunHand.Right) },
         },
         // ---- Big Sword skill arts (Art10+) — the summoned spectral blade IS a
         // big sword, so these use the pack's authored M_Big_Sword@Skill_* takes;
@@ -1681,18 +1701,39 @@ public static class ProjectRestartCombat
         },
     };
 
+    // Art1–9 were the retired Q arts (Arc Blade … Toxic Chorus); positional
+    // rows keep numbering from Art10 so the big-sword states never shift.
+    private const int PositionalArtBase = 10;
+    private static readonly string[] RetiredArtStates =
+        { "Art1", "Art2", "Art3", "Art4", "Art4Loop", "Art4End", "Art5", "Art6", "Art6End", "Art7", "Art8", "Art9" };
+    private static readonly string[] RetiredArtAssets =
+        { "ArcBlade", "RadiantRush", "StarfallSlam", "SolarSigil", "PhantomDaggers", "ShadowstepCut", "CycloneKick", "DragonPalm", "ToxicChorus" };
+
+    private static string StateName(int index)
+    {
+        if (ArtTable[index].state != null) return ArtTable[index].state;
+        var positional = 0;
+        for (var i = 0; i < index; i++) if (ArtTable[i].state == null) positional++;
+        return "Art" + (PositionalArtBase + positional);
+    }
+
+    /// <summary>Gun takes are single "Take 001" FBXs (plus a hidden preview clip) — pin the take by name.</summary>
+    private static AnimationClip RowClip(ArtRow row, string fbx = null) =>
+        row.guns != GunHold.None ? LoadClip(fbx ?? row.clip, "Take 001", row.pack) : LoadClip(fbx ?? row.clip, fbx ?? row.clip, row.pack);
+
     private static void EnsureArtStates(AnimatorStateMachine sm)
     {
+        foreach (var retired in RetiredArtStates) RemoveStateIfPresent(sm, retired);
         var wanted = new HashSet<string>();
         for (var i = 0; i < ArtTable.Length; i++)
         {
             var row = ArtTable[i];
-            var state = "Art" + (i + 1);
+            var state = StateName(i);
             wanted.Add(state);
             // MK/Ninja clips are already XZ-unbaked humanoid takes on their own
             // avatar ??no root-config pass (EnsureAttackRootClip would graft the
             // Grruzam avatar onto them).
-            var clip = LoadClip(row.clip, row.clip, row.pack);
+            var clip = RowClip(row);
             EnsureNamedState(sm, state, row.bake ? EnsureAttackRootClip(clip) : clip, CrowdSpeed(row));
             if (row.loopClip != null)
             {
@@ -1760,14 +1801,19 @@ public static class ProjectRestartCombat
                 avatarMask = mask,
                 defaultWeight = 0f,
                 blendingMode = AnimatorLayerBlendingMode.Override,
-                stateMachine = new AnimatorStateMachine { name = "UpperBody" },
+                stateMachine = NewPersistedStateMachine(controller, "UpperBody"),
             });
             idx = controller.layers.Length - 1;
             layers = controller.layers;
         }
-        else if (layers[idx].avatarMask != mask || layers[idx].defaultWeight != 0f
+        else if (layers[idx].stateMachine == null || layers[idx].avatarMask != mask || layers[idx].defaultWeight != 0f
                  || layers[idx].blendingMode != AnimatorLayerBlendingMode.Override)
         {
+            // A null state machine is the old bug: the layer was saved but its machine
+            // was never added to the asset, so it reloads as fileID 0 ("Statemachine
+            // for layer 'UpperBody' is missing").
+            if (layers[idx].stateMachine == null)
+                layers[idx].stateMachine = NewPersistedStateMachine(controller, "UpperBody");
             layers[idx].avatarMask = mask;
             layers[idx].defaultWeight = 0f;
             layers[idx].blendingMode = AnimatorLayerBlendingMode.Override;
@@ -1785,6 +1831,17 @@ public static class ProjectRestartCombat
             none.motion = null;
             sm.defaultState = none;
         }
+    }
+
+    /// <summary>A layer state machine stored inside the controller asset —
+    /// <c>AddLayer(AnimatorControllerLayer)</c> does not persist one for you
+    /// (only <c>AddLayer(string)</c> does).</summary>
+    private static AnimatorStateMachine NewPersistedStateMachine(AnimatorController controller, string name)
+    {
+        var sm = new AnimatorStateMachine { name = name, hideFlags = HideFlags.HideInHierarchy };
+        if (AssetDatabase.Contains(controller))
+            AssetDatabase.AddObjectToAsset(sm, controller);
+        return sm;
     }
 
     /// <summary>Upper-body humanoid mask asset — body/head/arms/fingers in,
@@ -1833,18 +1890,19 @@ public static class ProjectRestartCombat
     {
         var folder = CombatFolder + "/Arts";
         Directory.CreateDirectory(folder);
+        ArchiveRetiredArts(folder);
         var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var list = new List<WeaponArt>();
         for (var i = 0; i < ArtTable.Length; i++)
         {
             var row = ArtTable[i];
-            var state = "Art" + (i + 1);
+            var state = StateName(i);
             var path = $"{folder}/{row.name.Replace(" ", "")}.asset";
             keep.Add(path);
             var art = AssetDatabase.LoadAssetAtPath<WeaponArt>(path);
             if (art == null)
             {
-                var clip = LoadClip(row.clip, row.clip, row.pack);
+                var clip = RowClip(row);
                 art = ScriptableObject.CreateInstance<WeaponArt>();
                 art.artName = row.name;
                 art.shortName = row.shortName;
@@ -1890,7 +1948,8 @@ public static class ProjectRestartCombat
                 AssetDatabase.CreateAsset(art, path);
                 Debug.Log($"[ProjectRestart] Created weapon art {path} ({row.clip}, {art.duration:F2}s).");
             }
-            TuneCrowdArt(art, row);
+            if (row.guns != GunHold.None) TuneGunArt(art, row);
+            else TuneCrowdArt(art, row);
             // stateName is positional (Art = index+1): a stale or hand-dragged
             // asset pointing at another index would play the wrong clip —
             // re-pin it to the table on every run.
@@ -1968,17 +2027,24 @@ public static class ProjectRestartCombat
                 : idx >= 0 && idx < lib.arraySize ? lib.GetArrayElementAtIndex(idx).objectReferenceValue as WeaponArt
                 : null;
         }
+        // Combo steps past the head (gun arts' Q-again links) are reached through
+        // followUp only — attuning one directly would start mid-combo.
+        var current = new HashSet<WeaponArt>(arts.Where(a => a != null));
+        var steps = new HashSet<WeaponArt>(arts.Where(a => a != null && !a.BigSwordSkill && a.followUp != null).Select(a => a.followUp));
+        bool Attunable(WeaponArt a) => a != null && current.Contains(a) && !a.BigSwordSkill && !steps.Contains(a);
         for (var i = lib.arraySize - 1; i >= 0; i--)
-            if (lib.GetArrayElementAtIndex(i).objectReferenceValue is WeaponArt a && a != null && a.BigSwordSkill)
+            if (!Attunable(lib.GetArrayElementAtIndex(i).objectReferenceValue as WeaponArt))
             {
-                // Object-ref elements need two deletes: first call nulls, second shrinks.
+                // Missing refs, retired (archived) arts, big-sword skills and combo steps leave.
+                // A set object-ref element's first delete only nulls it — repeat until it shrinks.
+                var size = lib.arraySize;
                 lib.DeleteArrayElementAtIndex(i);
-                lib.DeleteArrayElementAtIndex(i);
+                if (lib.arraySize == size) lib.DeleteArrayElementAtIndex(i);
             }
         var present = new HashSet<WeaponArt>();
         for (var i = 0; i < lib.arraySize; i++) present.Add(lib.GetArrayElementAtIndex(i).objectReferenceValue as WeaponArt);
         foreach (var art in arts)
-            if (art != null && !art.BigSwordSkill && !present.Contains(art))
+            if (Attunable(art) && !present.Contains(art))
             { lib.InsertArrayElementAtIndex(lib.arraySize); lib.GetArrayElementAtIndex(lib.arraySize - 1).objectReferenceValue = art; }
         if (slots == null) return;
         if (slotArts != null && slotArts.arraySize != slots.arraySize) slotArts.arraySize = slots.arraySize;
@@ -2010,6 +2076,86 @@ public static class ProjectRestartCombat
         return 1.35f;
     }
     private static float CrowdSpeed(ArtRow row) => row.speed * CrowdMultiplier(row);
+
+    /// <summary>Moves the retired Q arts out of Combat/Arts (GUIDs kept, so old
+    /// scene backups still resolve) — EnsureArtAssets folds any stray asset in
+    /// that folder back into the library otherwise.</summary>
+    private static void ArchiveRetiredArts(string folder)
+    {
+        const string archive = "Assets/_Project/ArtDirection/Archive/RetiredArts";
+        foreach (var name in RetiredArtAssets)
+        {
+            var from = $"{folder}/{name}.asset";
+            if (AssetDatabase.LoadAssetAtPath<WeaponArt>(from) == null) continue;
+            if (!AssetDatabase.IsValidFolder("Assets/_Project/ArtDirection/Archive"))
+                AssetDatabase.CreateFolder("Assets/_Project/ArtDirection", "Archive");
+            if (!AssetDatabase.IsValidFolder(archive))
+                AssetDatabase.CreateFolder("Assets/_Project/ArtDirection/Archive", "RetiredArts");
+            var to = AssetDatabase.GenerateUniqueAssetPath($"{archive}/{name}.asset");
+            var error = AssetDatabase.MoveAsset(from, to);
+            Debug.Log(string.IsNullOrEmpty(error)
+                ? $"[ProjectRestart] Retired Q art {name} → {to} (gun arts replace it)."
+                : $"[ProjectRestart] Could not archive {from}: {error}");
+        }
+    }
+
+    /// <summary>Gun arts own their whole tuning from the table every run:
+    /// projectile-only (bullets do the damage — no melee sweep), level bullets
+    /// with aim assist, no forward advance, cooldown only on the combo head.</summary>
+    private static void TuneGunArt(WeaponArt art, ArtRow row)
+    {
+        var clip = RowClip(row);
+        if (clip != null) art.duration = clip.length / row.speed;
+        var shots = row.shots ?? System.Array.Empty<(float t, GunHand hand)>();
+        art.guns = row.guns;
+        art.shots = shots.Select(s => new GunShot { time = s.t, hand = s.hand }).ToArray();
+        art.aimAssistCone = row.aim == AimPolicy.TargetLed ? 22f : 30f;
+        art.shotRange = 16f;
+        const float bulletSpeed = 60f;
+        art.projectile = new ProjectileSpec
+        {
+            prefab = null, wave = false, speed = bulletSpeed, radius = 0.2f, count = 1, spreadDeg = 0f,
+            life = art.shotRange / bulletSpeed + 0.1f, damage = row.dmg, homing = true, pierce = false,
+            spawnTime = shots.Length > 0 ? shots[0].t : 0.3f,
+        };
+        art.contactMode = ArtContactMode.ProjectileOnly;
+        art.visualTheme = ArtVisualTheme.Original;
+        art.family = ActionFamily.Art;
+        art.aim = row.aim;
+        art.reaction = ReactionProfile.Normal;
+        art.damageKind = DamageKind.Normal;
+        art.damagePerHit = row.dmg;
+        art.poiseDamage = row.poise;
+        art.manaCost = row.cost;
+        // A combo step is any row another row follows into; only the head gates re-entry.
+        var isStep = ArtTable.Any(r => r.follow == row.name);
+        art.cooldown = isStep ? 0f : 0.8f;
+        art.staminaCost = 0f;
+        art.range = 2f;
+        art.arc = 90f;
+        art.advance = 0f;
+        art.useRootMotion = true;
+        art.rootMotionY = false;
+        art.hitstop = 0f;
+        art.shake = 0.08f;
+        art.recoveryTransitionDelay = 0.06f;
+        var first = shots.Length > 0 ? shots.Min(s => s.t) : 0.3f;
+        var last = shots.Length > 0 ? shots.Max(s => s.t) : 0.6f;
+        art.hitWindows = new[] { new Vector2(first, Mathf.Min(0.99f, Mathf.Max(first + 0.02f, last + 0.02f))) };
+        art.trailWindows = System.Array.Empty<Vector2>();
+        art.fxCues = System.Array.Empty<FxCue>();
+        art.sfxCues = System.Array.Empty<SfxCue>();
+        art.loopState = art.loopEndState = null;
+        art.bloomPunch = 0f;
+        art.summonScale = 1f;
+        art.launch = art.spike = art.airChase = false;
+        art.launchMax = 0;
+        art.bladeEdgeFx = null;
+        art.contactFx = null;
+        if (art.burst == null) art.burst = new BurstSpec();
+        art.burst.enabled = false;
+        EditorUtility.SetDirty(art);
+    }
 
     private static void TuneCrowdArt(WeaponArt art, ArtRow row)
     {

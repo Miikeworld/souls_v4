@@ -1,0 +1,4 @@
+CoreSanctum: 1
+Burning Kingdom Atmosphere: 1
+Burning Kingdom skyline: 1
+City fire 00: 1

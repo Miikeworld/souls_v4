@@ -184,11 +184,17 @@ public static class SoulsSelfChecks
         Check(graveRend != null && graveRend.followUp == null, "chain: Grave Rend ends its route (no -> full Grave Wolf)");
         Check(chase != null && chase.followUp == null, "chain: Skyfall Edge has no automatic follow-up");
         Check(crowd.Count(a => a.followUp != null) >= 5, "chain: at least five technique links");
-        Check(arts.Count(a => !a.BigSwordSkill && a.contactMode == ArtContactMode.Frontal) >= 7,
-            "arts: equipped-weapon Q set survives (no big-sword summon)");
-        var wave = arts.FirstOrDefault(x => x.artName == "Arc Blade");
-        Check(wave != null && wave.contactMode == ArtContactMode.ProjectileOnly && wave.projectile != null &&
-            wave.projectile.wave && wave.projectile.pierce && Mathf.Approximately(wave.projectile.maxTravel, 12f), "crowd: projectile-only piercing wave");
+        var guns = arts.Where(a => a.IsGunArt).ToArray();
+        Check(guns.Length == 12 && guns.All(a => !a.BigSwordSkill && a.contactMode == ArtContactMode.ProjectileOnly),
+            $"guns: 12 projectile-only gun steps, none summon the big sword ({guns.Length} found)");
+        var heads = guns.Where(a => !guns.Any(g => g.followUp == a)).ToArray();
+        Check(heads.Length == 3 && heads.All(h => ChainLength(h) == 4),
+            "guns: three Q combos, four steps each (Q again advances via followUp)");
+        Check(guns.All(a => a.shots.All(s => s != null && s.time > 0f && s.time < 1f)
+                            && a.projectile != null && a.projectile.damage > 0f && a.projectile.speed > 0f),
+            "guns: shot times inside the clip, bullets deal damage");
+        Check(heads.All(h => h.cooldown > 0f) && guns.Except(heads).All(s => s.cooldown == 0f),
+            "guns: only combo heads carry a cooldown (steps chain freely)");
         var burst = arts.FirstOrDefault(x => x.artName == "Last Eclipse");
         Check(burst != null && burst.family == ActionFamily.Ultimate && burst.burst != null && burst.burst.enabled
               && Mathf.Approximately(burst.burst.timeScale, 0.05f) && burst.burst.rageSeconds > 0f,
@@ -587,19 +593,23 @@ public static class SoulsSelfChecks
                 bad.Add(a.name + ":degenerate projectile spec");
             if (a.duration <= 0.2f) bad.Add(a.name + ":degenerate duration");
         }
-        var withProj = arts.Count(a => a != null && a.projectile != null && a.projectile.prefab != null);
-        Check(withProj >= 1, $"arts: at least one projectile art ({withProj} found — generator should wire the missile art)");
+        var withProj = arts.Count(a => a != null && a.IsGunArt);
+        Check(withProj >= 1, $"arts: gun arts present ({withProj} found — run Setup Fast Crowd Combat)");
         Check(bad.Count == 0, $"arts: {arts.Length} assets consistent" +
             (bad.Count == 0 ? "" : " — " + string.Join("; ", bad)));
+        // The retired Q arts' states (Art1–9) are gone; big-sword skills stay on Art10+.
+        Check(!Enumerable.Range(1, 9).Any(n => states.Contains("Art" + n)),
+              "arts: retired Art1–9 states removed (gun states replace them)");
+        Check(arts.Where(a => a != null && a.BigSwordSkill).All(a => a.stateName.StartsWith("Art")
+              && int.TryParse(a.stateName.Substring(3), out var n) && n >= 10),
+              "arts: big-sword skills keep their Art10+ states");
+    }
 
-        // The toxic AoE (Art9): poison-classed, 360° sweep, bloom punch, skull FX.
-        var toxic = arts.FirstOrDefault(a => a != null && a.stateName == "Art9");
-        Check(toxic != null && toxic.damageKind == DamageKind.Poison
-              && Mathf.Approximately(toxic.arc, 360f) && toxic.bloomPunch > 0f,
-              "arts: Art9 ToxicChorus is poison-classed, full-circle, bloom-punched");
-        Check(toxic != null && toxic.fxCues != null
-              && toxic.fxCues.Any(c => c != null && c.prefab != null && c.prefab.name == "FX_ToxicSkulls"),
-              "arts: ToxicChorus carries the skull-burst FX cue");
+    private static int ChainLength(WeaponArt head)
+    {
+        var n = 0;
+        for (var a = head; a != null && n < 16; a = a.followUp) n++;
+        return n;
     }
 
     /// <summary>The alignment-pass states: DiveAttack exists in PlayerBase for

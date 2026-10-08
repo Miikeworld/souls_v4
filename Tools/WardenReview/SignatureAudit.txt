@@ -1,0 +1,11 @@
+PASS: signature geometry and imported puff shader
+Radius 32.5, rotation 0: 33.43 % of floor; band width 17.22 m.
+Radius 32.5, rotation 37: 33.33 % of floor; band width 17.22 m.
+Radius 32.5, rotation 90: 33.43 % of floor; band width 17.22 m.
+Radius 32.5, rotation 215: 33.33 % of floor; band width 17.22 m.
+Radius 21.0, rotation 0: 33.43 % of floor; band width 11.13 m.
+Radius 21.0, rotation 37: 33.33 % of floor; band width 11.13 m.
+Radius 21.0, rotation 90: 33.43 % of floor; band width 11.13 m.
+Radius 21.0, rotation 215: 33.33 % of floor; band width 11.13 m.
+Rain impact prediction: 0.32 s forming + 0.75 s warning = 1.07 s. Active small-rain budget: 48
+A live smoke review additionally checks actual rupture mesh area, puff emission, sword visibility and death cleanup.

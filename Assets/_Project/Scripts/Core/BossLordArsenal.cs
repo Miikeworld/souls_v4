@@ -9,8 +9,8 @@ using UnityEngine;
 ///       crown is TEN, mixed swords, axes and greatswords, faster.
 ///   P2  Reaper's Wheel: axes stood on edge rev up at his side and roll down
 ///       marked lanes — jump them or leave the lane.
-///   P2/P3 Impaler's Ring: spears form in a ring around where you stand and thrust
-///       through the centre in opposite pairs — leave the ring or time the dodge.
+///   P2/P3 Impaler's Ring: heavy swords gather around you, then opposite pairs
+///       predict your escape and commit to warned volleys.
 ///   P2  Crimson Cyclone: his own greatsword, a travelling spin (wound-up first).
 ///   P3  Crimson Guillotine: blade straight overhead, a colossal spectral axe
 ///       hangs over a marked strip; it drops, he leaps the same line slamming —
@@ -50,6 +50,7 @@ public sealed partial class BossLord
             // Six copies of his own blade; the ten-crown mixes in the arena's dead: axes, greatswords, swords.
             var kind = !ten ? ArsenalKind.Own : i % 3 == 1 ? ArsenalKind.Axe : i % 5 == 4 ? ArsenalKind.Greatsword : i % 2 == 0 ? ArsenalKind.Own : ArsenalKind.Sword;
             var len = WardenArsenal.NaturalLength(kind, ten ? 0.8f : 1f);
+            if (kind == ArsenalKind.Own || kind == ArsenalKind.Greatsword) len = Mathf.Max(len, 2.8f);
             blades[i] = SpectralBlade.Spawn(kind, -1, len, CrownSlot(i, count), CrownTilt(i, count), transform, 0.2f, true, 0.9f + i * (ten ? 0.055f : 0.09f));
             var t = 0f;
             var gap = ten ? 0.15f : 0.22f;
@@ -68,23 +69,31 @@ public sealed partial class BossLord
             while (t < gaps[i]) { t += Time.deltaTime; HoldCrown(blades, -1); yield return null; }
             // Tell: the weapon turns to you and swells; its path flashes on the floor.
             var b = blades[i];
+            if (b == null) continue;
+            var speed = ten ? 33f : 30f;
+            var aim = LeadAim(b.Tip, speed, i % 3 == 2 ? 1.35f : i % 3 == 1 ? 0.6f : 1f, tell);
+            var dir = (aim - b.transform.position).normalized;
+            var spin = b.Kind == ArsenalKind.Axe ? 900f : 0f;
+            var halfWidth = SpectralBlade.FlightRadius(b.Length, spin != 0f);
+            var path = WardenMark.Line(FloorPoint(b.transform.position), FloorPoint(b.Tip), halfWidth, WardenFx.Crimson, 0.06f, 0.1f);
             t = 0f;
             while (t < tell && b != null)
             {
                 t += Time.deltaTime;
                 HoldCrown(blades, i);
-                b.TurnToward(WardenHazard.Chest, 900f);
+                b.transform.rotation = Quaternion.RotateTowards(b.transform.rotation, Quaternion.FromToRotation(Vector3.up, dir), 900f * Time.deltaTime);
                 b.SetGlow(t / tell);
+                var committedTip = b.transform.position + dir * b.Length;
+                var warnedTravel = ProjectileReach(committedTip, dir, 34f);
+                path.SetLine(FloorPoint(committedTip - dir * b.Length * 0.45f), FloorPoint(committedTip + dir * warnedTravel), halfWidth);
+                path.SetPulse(t / tell);
                 yield return null;
             }
+            path.Release(0.15f);
             if (b == null) continue;
-            // Led to where you're running — every third one a step ahead, so a straight sprint never clears the crown.
-            var aim = LeadAim(b.Tip, ten ? 33f : 30f, i % 3 == 2 ? 1.35f : i % 3 == 1 ? 0.6f : 1f);
-            var dir = (aim - b.Tip).normalized;
-            var g0 = FloorPoint(b.Tip);
-            WardenFx.Line(new[] { g0 + Vector3.up * 0.05f, FloorPoint(aim) + FlatDir(dir) * 4f + Vector3.up * 0.05f },
-                          WardenFx.Crimson, 0.05f, 0.35f, 0.05f, 0.5f);
-            b.Fire(dir, ten ? 33f : 30f, 16f, 34f, b.Kind == ArsenalKind.Axe ? 900f : 0f);
+            b.transform.rotation = Quaternion.FromToRotation(Vector3.up, dir);
+            var travel = ProjectileReach(b.Tip, dir, 34f);
+            b.Fire(dir, speed, 16f, travel, spin);
         }
         yield return Wait(0.3f);
         pose?.Clear(0.3f);
@@ -152,7 +161,7 @@ public sealed partial class BossLord
             var ang = (i - (count - 1) * 0.5f) * spread;
             var dir = Quaternion.AngleAxis(ang, Vector3.up) * fwd;
             var start = origin + dir * 1.8f + right * (i - (count - 1) * 0.5f) * 0.4f;
-            var lane = Sanctum != null ? Mathf.Clamp(CrackLength(start, dir) + 1f, 8f, 26f) : 22f;
+            var lane = Sanctum != null ? CrackLength(start, dir) : 22f;
             var kind = i % 2 == 1 && WardenArsenal.Has(ArsenalKind.Scythe) ? ArsenalKind.Scythe : ArsenalKind.Axe;
             AxeWheel.Spawn(start, dir, lane, 0.95f + i * 0.3f, late ? 14f : 12f, 20f, transform, kind, 1.1f);
             yield return Wait(0.1f, 60f);
@@ -167,9 +176,9 @@ public sealed partial class BossLord
 
     // ================================================================== Impaler's Ring
 
-    /// <summary>He points; spears form in a ring around where you stand, aimed at
-    /// the centre, each with its line across the floor. They thrust through in
-    /// opposite pairs — leave the ring between two spears, or time the dodge.</summary>
+    /// <summary>A crown of heavy swords follows the gathering target, then locks.
+    /// Each opposite pair commits to a predicted escape position before its tell;
+    /// released weapons never home. Walking out of the original circle alone is insufficient.</summary>
     private IEnumerator ImpalersRing()
     {
         Play(CrownRaiseId, 0.2f, 1f);
@@ -179,33 +188,32 @@ public sealed partial class BossLord
         var count = phase == 2 ? 8 : 6;
         const float radius = 5.2f, height = 1.25f;
         var centre = FloorPoint(WardenHazard.Feet);
-        var centreHigh = centre + Vector3.up * height;
         var spears = new SpectralBlade[count];
         var marks = new WardenMark[count];
         var dirs = new Vector3[count];
         var offset = Random.value * 360f;
-        var len = WardenArsenal.NaturalLength(ArsenalKind.Spear, 0.9f);
+        const float len = 3.8f;
+        var kind = WardenArsenal.HasPrefab(ArsenalKind.Own) ? ArsenalKind.Own : ArsenalKind.Greatsword;
         for (var i = 0; i < count; i++)
         {
             var a = (offset + i * 360f / count) * Mathf.Deg2Rad;
             var ring = centre + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * radius;
-            var inward = (centreHigh - (ring + Vector3.up * height)).normalized;
+            var inward = (centre - ring).normalized;
             dirs[i] = inward;
             var grip = ring + Vector3.up * height - inward * len * 0.6f;
-            spears[i] = SpectralBlade.Spawn(ArsenalKind.Spear, -1, len, grip, Quaternion.FromToRotation(Vector3.up, inward), transform,
+            spears[i] = SpectralBlade.Spawn(kind, 0, len, grip, Quaternion.FromToRotation(Vector3.up, inward), transform,
                                             0.22f, true, 1.1f + i * 0.04f);
-            marks[i] = WardenMark.Line(ring, ring + FlatDir(inward) * radius * 2f, 0.32f, WardenFx.Crimson, 0.04f, 0.08f);
-            marks[i].SetAlpha(0.5f);
             yield return Wait(0.07f, 90f);
         }
-        // The ring tightens a step while it gathers.
+        // Gathering follows the target; the firing posts then stop moving. No invisible cage.
         var t = 0f;
         while (t < 0.55f)
         {
             t += Time.deltaTime;
+            centre = Vector3.MoveTowards(centre, FloorPoint(WardenHazard.Feet), 8f * Time.deltaTime);
             for (var i = 0; i < count; i++)
                 if (spears[i] != null && spears[i].State != SpectralBlade.Phase.Flying)
-                    spears[i].transform.position += dirs[i] * 0.6f * Time.deltaTime;
+                    spears[i].transform.position = centre + Vector3.up * height - dirs[i] * (radius + len * 0.6f - 0.6f * t);
             yield return null;
         }
         var pairs = count / 2;
@@ -213,6 +221,19 @@ public sealed partial class BossLord
         {
             var a = p % 2 == 0 ? p / 2 : pairs - 1 - p / 2;
             var b = a + pairs;
+            foreach (var index in new[] { a, b })
+            {
+                var sword = spears[index];
+                if (sword == null) continue;
+                var velocity = playerLoco != null ? Vector3.ProjectOnPlane(playerLoco.ActualPlanarVelocity, Vector3.up) : Vector3.zero;
+                var flight = Vector3.Distance(sword.transform.position, WardenHazard.Chest) / 34f;
+                var aim = WardenHazard.Chest + velocity * Mathf.Min(1.5f, 0.24f + flight);
+                dirs[index] = (aim - sword.transform.position).normalized;
+                sword.transform.rotation = Quaternion.FromToRotation(Vector3.up, dirs[index]);
+                var travel = ProjectileReach(sword.Tip, dirs[index], radius * 2f + 2f);
+                marks[index] = WardenMark.Line(FloorPoint(sword.Tip - dirs[index] * len * 0.45f),
+                    FloorPoint(sword.Tip + dirs[index] * travel), sword.DamageRadius, WardenFx.Crimson, 0.06f, 0.1f);
+            }
             t = 0f;
             while (t < 0.24f)
             {
@@ -223,11 +244,11 @@ public sealed partial class BossLord
                 marks[b]?.SetPulse(t / 0.24f);
                 yield return null;
             }
-            if (spears[a] != null) spears[a].Fire(dirs[a], 34f, 18f, radius * 2f + 2f);
-            if (spears[b] != null) spears[b].Fire(dirs[b], 34f, 18f, radius * 2f + 2f);
+            if (spears[a] != null) spears[a].Fire(dirs[a], 34f, 18f, ProjectileReach(spears[a].Tip, dirs[a], radius * 2f + 2f));
+            if (spears[b] != null) spears[b].Fire(dirs[b], 34f, 18f, ProjectileReach(spears[b].Tip, dirs[b], radius * 2f + 2f));
             marks[a]?.Release(0.15f);
             marks[b]?.Release(0.15f);
-            WardenAudio.Play("swish", centreHigh, 0.7f, 1.3f);
+            WardenAudio.Play("swish", centre + Vector3.up * height, 0.7f, 0.85f);
             yield return Wait(0.3f, 60f);
         }
         pose?.Clear(0.3f);
@@ -333,7 +354,7 @@ public sealed partial class BossLord
         cam?.Frame(5f, 0.22f, 1f, 3.6f, 0.5f, 0.9f);
         var dir = FlatDir(transform.forward);
         var start = FloorPoint(transform.position) + dir * 1.4f;
-        var extent = Sanctum != null ? Mathf.Clamp(CrackLength(start, dir), 6f, 14f) : 13f;
+        var extent = Sanctum != null ? CrackLength(start, dir) : 13f;
         var drop = GuillotineDrop.Spawn(start, dir, extent, 1.15f, 2.4f, 40f, transform, ArsenalKind.Axe);
         t = 0f;
         while (t < 1.0f) { t += Time.deltaTime; blade.Heat = t; body.Charge(t * 0.6f); yield return null; }
@@ -427,20 +448,26 @@ public sealed partial class BossLord
         {
             var w = weapons[i];
             if (w == null) continue;
+            var aim = LeadAim(w.Tip, 30f, i % 2 == 0 ? 1f : 1.3f, 0.22f);
+            var dir = (aim - w.transform.position).normalized;
+            var spinRate = w.Kind == ArsenalKind.Axe ? 800f : 0f;
+            var tip = w.transform.position + dir * w.Length;
+            var travel = ProjectileReach(tip, dir, 36f);
+            var path = WardenMark.Line(FloorPoint(tip - dir * w.Length * 0.45f), FloorPoint(tip + dir * travel),
+                SpectralBlade.FlightRadius(w.Length, spinRate != 0f), WardenFx.Crimson, 0.06f, 0.1f);
             t = 0f;
             while (t < 0.22f && w != null)
             {
                 t += Time.deltaTime;
-                w.TurnToward(WardenHazard.Chest, 1000f);
+                w.transform.rotation = Quaternion.RotateTowards(w.transform.rotation, Quaternion.FromToRotation(Vector3.up, dir), 1000f * Time.deltaTime);
                 w.SetGlow(t / 0.22f);
+                path.SetPulse(t / 0.22f);
                 yield return null;
             }
+            path.Release(0.15f);
             if (w == null) continue;
-            var aim = LeadAim(w.Tip, 30f, i % 2 == 0 ? 1f : 1.3f);
-            var dir = (aim - w.Tip).normalized;
-            WardenFx.Line(new[] { FloorPoint(w.Tip) + Vector3.up * 0.05f, FloorPoint(aim) + FlatDir(dir) * 4f + Vector3.up * 0.05f },
-                          WardenFx.Crimson, 0.06f, 0.3f, 0.04f, 0.5f);
-            w.Fire(dir, 30f, 20f, 36f, w.Kind == ArsenalKind.Axe ? 800f : 0f);
+            w.transform.rotation = Quaternion.FromToRotation(Vector3.up, dir);
+            w.Fire(dir, 30f, 20f, travel, spinRate);
             yield return Wait(0.16f, 50f);
         }
         body.Charge(0f);

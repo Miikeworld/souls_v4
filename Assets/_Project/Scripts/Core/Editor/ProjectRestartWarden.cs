@@ -7,8 +7,8 @@ using UnityEngine;
 /// <summary>
 /// Tools > Project Restart > Setup Warden Fight (Core Sanctum).
 /// Builds the final boss's arena around the BossLord in the open scene (or
-/// 00_TestBlockout): a circular sanctum — central platform (r 10), an outer ring
-/// of eight floor sections (r 10–15.5), a ring wall with a south doorway, eight
+/// 00_TestBlockout): the Burning Kingdom cathedral court — central platform (r 21), an outer ring
+/// of eight floor sections (r 21–32.5), a ring wall with a south doorway, eight
 /// pillars, a throne dais with a Corestone crystal, crimson veins in the floor and
 /// loose stones — then wires <see cref="CoreSanctum"/> and the boss.
 /// Phase 3 roles are baked into the pieces: the four diagonal wall segments are
@@ -21,15 +21,16 @@ using UnityEngine;
 /// RELOCATION: the Warden no longer fights on the bare test floor. When the old
 /// boss floor (BossArenaFloor2) exists it becomes a dressed stone FORECOURT (same
 /// footprint, so every route that reached it still does) with a Checkpoint
-/// ("Sanctum Approach") — and the sanctum itself is built 50 m further along the
+/// ("Sanctum Approach") — and the sanctum's placement is derived from the enlarged
 /// approach, reached over an 18 m CAUSEWAY across the void (crimson-veined, broken
 /// balustrade, floating stones, its own fall net back to the forecourt). The boss
-/// moves to the sanctum centre; the fog gate moves to its doorway. A re-run keeps
-/// the relocated site (marker child), so it never walks further away.
+/// moves to the sanctum centre; the fog gate moves to its doorway. A re-run derives
+/// the site from the preserved forecourt, so it never walks further away.
 /// Re-runnable: the old sanctum is replaced, the scene is backed up first.
-/// Also rebuilds BossLordBase.controller (Warden states, saved + self-checked), bakes the
+/// Full setup also rebuilds BossLordBase.controller (Warden states, saved + self-checked), bakes the
 /// spectral arsenal (Synty weapons → Resources/WardenArsenal ghosts) and re-seats the
 /// scene's hand sword in his fist (WardenBody.ReseatSword).
+/// Arena-only uses Warden > Rebuild Burning Kingdom Arena Only and preserves combat assets/tuning.
 /// Manual, outside Play Mode.
 /// </summary>
 public static class ProjectRestartWarden
@@ -39,8 +40,10 @@ public static class ProjectRestartWarden
     private const string MatDir = "Assets/_Project/ArtDirection/Materials/CoreSanctum";
     private const string ThronePath = "Assets/ThirdParty/Synty/PolygonDungeon/Prefabs/Environments/Misc/SM_Env_Stone_Throne_01.prefab";
 
-    private const float PlatformR = 10f, OuterR = 15.5f, WallR = 16f, WallT = 1.2f, WallH = 7.5f;
-    private const float FloorThick = 1.2f, PillarR = 14.2f, SlabRunR = 11.9f, SlabLen = 12.1f, DoorW = 6.8f;
+    private const float PlatformR = 21f, OuterR = 32.5f, WallR = 33f, WallT = 1.2f, WallH = 7.5f;
+    private const float RunWallH = 18f;
+    // Extend the run faces upward from their original bottom, preserving low route anchors and gaps.
+    private const float FloorThick = 1.2f, PillarR = 30.5f, SlabRunR = 23.2f, SlabLen = 25.2f, DoorW = 6.8f;
     private const float EntranceLen = 4.6f, CausewayLen = 18f, CausewayW = 6.4f;
     private const string RelocatedMarker = "Relocated site (v2)";
     /// <summary>Forecourt centre → sanctum centre along the approach, for a forecourt
@@ -83,7 +86,12 @@ public static class ProjectRestartWarden
     }
 
     [MenuItem("Tools/Project Restart/Setup Warden Fight (Core Sanctum)")]
-    public static void Setup()
+    public static void Setup() => Rebuild(true);
+
+    [MenuItem("Tools/Project Restart/Warden/Rebuild Burning Kingdom Arena Only")]
+    public static void RebuildArenaOnly() => Rebuild(false);
+
+    private static void Rebuild(bool rebuildCombat)
     {
         if (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling || EditorApplication.isUpdating)
         {
@@ -95,12 +103,6 @@ public static class ProjectRestartWarden
         report.Clear();
         floorVeins.Clear();
         specs.Clear();
-
-        ProjectRestartUrpFix.FixAll();
-        var controller = ProjectRestartBossLord.BuildController();
-        AssetDatabase.SaveAssets();
-        report.Add(ProjectRestartBossLord.CheckController(controller));
-        report.Add(ProjectRestartWardenArsenal.Bake());
 
         var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
         var boss = Object.FindFirstObjectByType<BossLord>();
@@ -124,12 +126,23 @@ public static class ProjectRestartWarden
         }
         report.Add("Backup: " + backup);
 
+        UnityEditor.Animations.AnimatorController controller = null;
+        if (rebuildCombat)
+        {
+            ProjectRestartUrpFix.FixAll();
+            controller = ProjectRestartBossLord.BuildController();
+            AssetDatabase.SaveAssets();
+            report.Add(ProjectRestartBossLord.CheckController(controller));
+            report.Add(ProjectRestartWardenArsenal.Bake());
+        }
+        else report.Add("Arena-only rebuild: existing boss controller, sword fitting and combat fields preserved.");
+
         EnsureFolder(MeshDir);
         EnsureFolder(MatDir);
         Materials();
 
         // Arena frame: forward (+Z) points away from the fog gate, toward the throne.
-        // The old boss floor becomes the forecourt; the sanctum sits 50 m on.
+        // The old boss floor becomes the forecourt; dimensions determine the new site.
         var oldFloor = GameObject.Find("BossArenaFloor2");
         var gate = Object.FindObjectsByType<FogGate>(FindObjectsInactive.Include, FindObjectsSortMode.None)
             .FirstOrDefault(g => new SerializedObject(g).FindProperty("boss").objectReferenceValue == boss);
@@ -143,10 +156,15 @@ public static class ProjectRestartWarden
         if (old != null && old.transform.Find(RelocatedMarker) != null)
         {
             // Already relocated: rebuild on the same site.
-            centre = old.transform.position;
             frame = old.transform.rotation;
-            if (oldFloor != null) forecourt = new Vector3(oldFloor.transform.position.x, floorTop, oldFloor.transform.position.z);
-            report.Add("Relocated site kept: " + centre);
+            centre = old.transform.position;
+            if (oldFloor != null)
+            {
+                forecourt = new Vector3(oldFloor.transform.position.x, floorTop, oldFloor.transform.position.z);
+                // Absolute layout from the preserved forecourt, never a cumulative move on rebuild.
+                centre = forecourt.Value + frame * Vector3.forward * ForecourtToCentre(HalfAlong(corners, forecourt.Value, frame * Vector3.forward));
+            }
+            report.Add("Site derived from forecourt for the 65 m footprint: " + centre);
         }
         else
         {
@@ -187,16 +205,16 @@ public static class ProjectRestartWarden
         BuildWalls(root, out var doorLocal);
         BuildPillars(root);
         BuildDebris(root);
-        BuildLights(root);
         BuildEntrance(root);
         BuildSconces(root);
-        var fallNet = BuildFallNet(root, forecourt.HasValue ? 48f : 70f);
+        var fallNet = BuildFallNet(root, OuterR * 2f + 14f);
         if (forecourt.HasValue && corners != null)
             BuildApproach(root, root.InverseTransformPoint(forecourt.Value), corners.Select(c => root.InverseTransformPoint(c)).ToArray());
         new GameObject(RelocatedMarker).transform.SetParent(root, false);
-        // The kit pass: the same PolygonDungeon dungeon pieces as the ruin level that leads
-        // here (gameplay colliders and roles untouched; art rides each piece's Visual).
+        // Cathedral demo composition with the existing Dungeon approach kit. Collision
+        // and moving roles stay procedural; the art rides each piece's Visual.
         report.Add(ProjectRestartWardenDress.Dress(root, crystal, PlatformR, OuterR, WallR, WallH, WallT, SlabLen, DoorW, PillarR));
+        report.Add(ProjectRestartWardenAtmosphere.Build(root, OuterR));
 
         var sanctum = root.gameObject.AddComponent<CoreSanctum>();
         WireSanctum(sanctum, central);
@@ -218,13 +236,17 @@ public static class ProjectRestartWarden
         bso.ApplyModifiedPropertiesWithoutUndo();
         EditorUtility.SetDirty(boss);
         // The old FitSword parked his sword ~170 m off the hand — put it back in the fist.
-        var reseat = ProjectRestartBossLord.ReseatHandSword(boss, controller);
-        Debug.Log("[Warden] " + reseat);
-        report.Add(reseat);
+        if (rebuildCombat)
+        {
+            var reseat = ProjectRestartBossLord.ReseatHandSword(boss, controller);
+            Debug.Log("[Warden] " + reseat);
+            report.Add(reseat);
+        }
 
         EditorSceneManager.MarkSceneDirty(scene);
         if (!EditorSceneManager.SaveScene(scene)) Debug.LogError("[Warden] Scene save failed — review and save manually.");
         AssetDatabase.SaveAssets();
+        ProjectRestartWardenReview.Audit();
         report.Add($"Core Sanctum at {centre} (forward {frame * Vector3.forward}): platform r{PlatformR}, ring r{OuterR}, {specs.Count} moving pieces, fall net {(fallNet != null ? "on" : "off")}.");
         Debug.Log("[Warden] Setup Warden Fight complete.\n" + string.Join("\n", report) +
                   "\nPlay Mode checks: Tools > Project Restart > Warden > Debug … (phase skips, move cycle). " +
@@ -237,14 +259,14 @@ public static class ProjectRestartWarden
     {
         var m = new Crease();
         var foot = new List<Vector2>();
-        for (var i = 0; i < 24; i++) foot.Add(Az(i * 15f) * PlatformR);
+        for (var i = 0; i < 64; i++) foot.Add(Az(i * 360f / 64f) * PlatformR);
         m.Prism(foot, -FloorThick, 0f);
         var floor = Solid(root, "CentralFloor", Save(m.Build("Sanctum central floor"), "CentralFloor"), stone, Vector3.zero, Quaternion.identity, true);
 
         // Corestone: two rings and eight cracked radials running out to the edge.
         var rng = new System.Random(11);
         var vein = new Ribbons();
-        foreach (var r in new[] { 3.2f, 6.6f })
+        foreach (var r in new[] { PlatformR * 0.32f, PlatformR * 0.66f })
         {
             var ring = new List<Vector3>();
             for (var i = 0; i <= 24; i++) { var d = Az(i * 15f) * r; ring.Add(new Vector3(d.x, 0.012f, d.y)); }
@@ -265,7 +287,7 @@ public static class ProjectRestartWarden
             var pivotFlat = Az(az) * ((PlatformR + OuterR) * 0.5f);
             var pivot = new Vector3(pivotFlat.x, 0f, pivotFlat.y);
             var m = new Crease();
-            m.Annular(PlatformR + 0.06f, OuterR, az - 22.15f, az + 22.15f, 6, -FloorThick, 0f, 0.3f, rng, -pivot);
+            m.Annular(PlatformR - 0.12f, OuterR, az - 22.5f, az + 22.5f, 12, -FloorThick, 0f, 0.12f, rng, -pivot);
             var role = k == 4 ? CoreSanctum.Role.Static
                      : k == 0 ? CoreSanctum.Role.Break
                      : k % 2 == 1 ? CoreSanctum.Role.Collapse
@@ -274,7 +296,7 @@ public static class ProjectRestartWarden
             var arc = new List<Vector3>();
             for (var i = 0; i <= 8; i++)
             {
-                var d = Az(az - 18f + 36f * i / 8f) * 12.9f;
+                var d = Az(az - 18f + 36f * i / 8f) * ((PlatformR + OuterR) * 0.5f);
                 arc.Add(new Vector3(d.x, 0.012f, d.y) - pivot);
             }
             var veinM = new Ribbons();
@@ -310,7 +332,7 @@ public static class ProjectRestartWarden
 
     private static void BuildThrone(Transform wedge, Vector3 pivot, PieceSpec spec)
     {
-        var at = new Vector3(0f, 0f, 13.3f) - pivot;
+        var at = new Vector3(0f, 0f, OuterR - 2.2f) - pivot;
         var vis = wedge.Find("Visual");
         var dais = new Crease();
         var a = new List<Vector2>();
@@ -332,8 +354,8 @@ public static class ProjectRestartWarden
             throne.transform.localRotation = Quaternion.LookRotation(Vector3.back);
             foreach (var c in throne.GetComponentsInChildren<Collider>(true)) c.enabled = false;
             var bounds = RendererBounds(throne);
-            if (bounds.size.y > 0.01f) throne.transform.localScale *= 3.2f / bounds.size.y;
-            report.Add("Throne: vendor prefab, colliders off, scaled to 3.2 m.");
+            if (bounds.size.y > 0.01f) throne.transform.localScale *= 5.4f / bounds.size.y;
+            report.Add("Throne: vendor prefab, colliders off, scaled to 5.4 m.");
         }
         else report.Add("Throne prefab missing (" + ThronePath + ") — dais only.");
 
@@ -365,6 +387,8 @@ public static class ProjectRestartWarden
     {
         var rng = new System.Random(41);
         var full = Save(BoxMesh(new Vector3(SlabLen, WallH, WallT)).Build("Sanctum wall"), "WallSegment");
+        var runOffset = Vector3.up * ((RunWallH - WallH) * 0.5f);
+        var runWall = Save(BoxMesh(new Vector3(SlabLen, RunWallH, WallT), runOffset).Build("Sanctum run wall"), "WallRunSegment");
         var halfLen = (SlabLen - DoorW) * 0.5f;
         var half = Save(BoxMesh(new Vector3(halfLen, WallH, WallT)).Build("Sanctum wall half"), "WallHalf");
         doorLocal = new Vector3(0f, 0f, -WallR);
@@ -387,8 +411,9 @@ public static class ProjectRestartWarden
                 continue;
             }
             var slab = k % 2 == 1;
-            var wall = Solid(root, slab ? "WallSlab_" + k : "Wall_" + k, full, stoneDark, centre, rot, false);
-            Box(wall, new Vector3(SlabLen, WallH, WallT));
+            var wall = Solid(root, slab ? "WallSlab_" + k : "Wall_" + k, slab ? runWall : full, stoneDark, centre, rot, false);
+            Box(wall, new Vector3(SlabLen, slab ? RunWallH : WallH, WallT));
+            if (slab) wall.GetComponent<BoxCollider>().center = runOffset;
             var vis = wall.Find("Visual");
             if (!slab)
             {
@@ -420,7 +445,7 @@ public static class ProjectRestartWarden
             {
                 var x = (c == 0 ? -1f : 1f) * SlabLen * 0.22f;
                 var path = new List<Vector3>();
-                for (var yy = -0.4f; yy < 2.9f; yy += 0.55f)
+                for (var yy = -0.4f; yy < RunWallH - WallH * 0.5f - 0.6f; yy += 0.55f)
                     path.Add(new Vector3(x + ((float)rng.NextDouble() - 0.5f) * 0.5f, yy, WallT * 0.5f + 0.015f));
                 marks.Strip(path, Vector3.forward, 0.07f);
             }
@@ -428,7 +453,7 @@ public static class ProjectRestartWarden
             var torn = new Crease();
             for (var r = 0; r < 6; r++)
             {
-                var c0 = new Vector3(((float)rng.NextDouble() - 0.5f) * SlabLen * 0.9f, ((float)rng.NextDouble() - 0.5f) * WallH * 0.8f, -WallT * 0.5f - 0.2f);
+                var c0 = new Vector3(((float)rng.NextDouble() - 0.5f) * SlabLen * 0.9f, runOffset.y + ((float)rng.NextDouble() - 0.5f) * RunWallH * 0.8f, -WallT * 0.5f - 0.2f);
                 torn.Rock(rng, 0.5f + (float)rng.NextDouble() * 0.6f, c0);
             }
             Solid(vis, "Torn back", Save(torn.Build("Sanctum slab back " + k), "SlabBack_" + k), stone, Vector3.zero, Quaternion.identity, false);
@@ -512,7 +537,7 @@ public static class ProjectRestartWarden
         for (var i = 0; i < 22; i++)
         {
             var onPlatform = i < 10;
-            var r = onPlatform ? 4f + (float)rng.NextDouble() * 5.2f : 11f + (float)rng.NextDouble() * 4f;
+            var r = onPlatform ? PlatformR - 3f + (float)rng.NextDouble() * 2f : PlatformR + 1f + (float)rng.NextDouble() * (OuterR - PlatformR - 2f);
             var az = (float)rng.NextDouble() * 360f;
             var d = Az(az);
             var size = 0.25f + (float)rng.NextDouble() * (onPlatform ? 0.35f : 0.6f);
@@ -520,7 +545,7 @@ public static class ProjectRestartWarden
             var go = Solid(root, "Stone_" + i, variants[i % variants.Length], stone, pos, Quaternion.Euler(0f, (float)rng.NextDouble() * 360f, 0f), false);
             go.localScale = Vector3.one * size;
             var hang = onPlatform ? 4.2f + (float)rng.NextDouble() * 3f : 1.2f + (float)rng.NextDouble() * 4f;
-            var rr = onPlatform ? r : 10.6f + (float)rng.NextDouble() * 7f;
+            var rr = onPlatform ? r : PlatformR + 0.6f + (float)rng.NextDouble() * 7f;
             specs.Add(new PieceSpec
             {
                 root = go, role = CoreSanctum.Role.Debris,
@@ -536,10 +561,10 @@ public static class ProjectRestartWarden
         {
             var az = 30f + i * 60f + (float)rng.NextDouble() * 20f;
             var d = Az(az);
-            var go = Solid(root, "Chunk_" + i, variants[(i + 2) % variants.Length], stoneDark, new Vector3(d.x * 14f, -9f, d.y * 14f), Quaternion.identity, false);
+            var go = Solid(root, "Chunk_" + i, variants[(i + 2) % variants.Length], stoneDark, new Vector3(d.x * (OuterR - 1.5f), -9f, d.y * (OuterR - 1.5f)), Quaternion.identity, false);
             go.localScale = new Vector3(2.4f, 1.1f, 1.9f) * (0.8f + (float)rng.NextDouble() * 0.5f);
             go.gameObject.SetActive(false);
-            var rr = 15.5f + (float)rng.NextDouble() * 3f;
+            var rr = OuterR + (float)rng.NextDouble() * 3f;
             specs.Add(new PieceSpec
             {
                 root = go, role = CoreSanctum.Role.Debris,
@@ -727,7 +752,8 @@ public static class ProjectRestartWarden
         net.transform.localPosition = new Vector3(0f, -10f, midZ);
         var nb = net.AddComponent<BoxCollider>();
         nb.isTrigger = true;
-        nb.size = new Vector3(26f, 6f, length + 6f);
+        // The arena net ends at zNear. Adjacent volumes do not race to return the player.
+        nb.size = new Vector3(26f, 6f, length);
         var fr = net.AddComponent<FallReturn>();
         var back = new GameObject("Causeway return point").transform;
         back.SetParent(root, false);
@@ -755,10 +781,12 @@ public static class ProjectRestartWarden
     {
         var go = new GameObject("Sanctum fall net");
         go.transform.SetParent(root, false);
-        go.transform.localPosition = Vector3.down * 14f;
+        var southEdge = -(OuterR + EntranceLen - 0.15f) + 0.2f;
+        var northEdge = size * 0.5f;
+        go.transform.localPosition = new Vector3(0f, -14f, (southEdge + northEdge) * 0.5f);
         var box = go.AddComponent<BoxCollider>();
         box.isTrigger = true;
-        box.size = new Vector3(size, 6f, size);
+        box.size = new Vector3(size, 6f, northEdge - southEdge);
         var fr = go.AddComponent<FallReturn>();
         var point = new GameObject("Fall return point").transform;
         point.SetParent(root, false);
@@ -868,13 +896,13 @@ public static class ProjectRestartWarden
         b.center = Vector3.zero;
     }
 
-    private static Crease BoxMesh(Vector3 size)
+    private static Crease BoxMesh(Vector3 size, Vector3 offset = default)
     {
         var c = new Crease();
         var hx = size.x * 0.5f;
         var hz = size.z * 0.5f;
-        c.Prism(new List<Vector2> { new Vector2(-hx, -hz), new Vector2(-hx, hz), new Vector2(hx, hz), new Vector2(hx, -hz) },
-                -size.y * 0.5f, size.y * 0.5f);
+        c.Prism(new List<Vector2> { new Vector2(-hx + offset.x, -hz + offset.z), new Vector2(-hx + offset.x, hz + offset.z), new Vector2(hx + offset.x, hz + offset.z), new Vector2(hx + offset.x, -hz + offset.z) },
+                offset.y - size.y * 0.5f, offset.y + size.y * 0.5f);
         return c;
     }
 
@@ -1162,6 +1190,16 @@ public static class ProjectRestartWarden
     {
         var boss = PlayBoss();
         if (boss != null) Debug.Log("[Warden] Debug move: " + boss.DebugNextMove());
+    }
+
+    [MenuItem("Tools/Project Restart/Warden/Debug - Sword Rain (Play Mode)")]
+    private static void DebugRain() => PlayBoss()?.DebugSwordRain();
+
+    [MenuItem("Tools/Project Restart/Warden/Review Core Tether Cleanup (Play Mode)")]
+    private static void ReviewTetherCleanup()
+    {
+        var boss = PlayBoss();
+        if (boss != null) Debug.Log("[Warden] Partial tether destruction: " + (boss.DebugTetherCleanup() ? "PASS" : "FAIL"));
     }
 
     private static void DebugStage(int stage)

@@ -1,0 +1,14 @@
+Intro interrupted by reset: PASS
+Beat 0 staging: boss capsule 2.21 m; arena 32.5 m radius
+Story beat 0: PASS; duration 15.34 s; HUD faded True
+Beat 1 staging: boss capsule 2.21 m; arena 32.5 m radius
+Story beat 1: PASS; duration 4.04 s; HUD faded True
+Beat 2 staging: boss capsule 2.21 m; arena 32.5 m radius
+Story beat 2: PASS; duration 21.15 s; HUD faded True
+Airborne Worldsplitter and follow-up: PASS; huge blade True; player camera/control retained True
+Beat 3 staging: boss capsule 2.54 m; arena 21.0 m radius
+Story beat 3: PASS; duration 9.42 s; HUD faded True
+Beat 4 staging: boss capsule 2.54 m; arena 21.0 m radius
+Story beat 4: PASS; duration 18.16 s; HUD faded True
+Ending gate and supported approach: PASS: door open; continuous floor; standing capsule clear
+Manual captures include the actual Game view UI. Debug staging does not certify player wall-run input, finishing input, balance or all camera clearance.

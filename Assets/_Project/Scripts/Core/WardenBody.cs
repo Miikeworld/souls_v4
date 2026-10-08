@@ -20,6 +20,7 @@ using UnityEngine;
 /// faceted 8/12-gon pulses, afterimage-shaded fragments. Crimson = danger, pale only
 /// at peaks.
 /// </summary>
+[DefaultExecutionOrder(80)]
 public sealed class WardenBody : MonoBehaviour
 {
     public enum CoreMode { Hidden, Glimmer, Exposed, Open }
@@ -60,9 +61,88 @@ public sealed class WardenBody : MonoBehaviour
     private Vector3 baseL, tipL;
     private SkinnedMeshRenderer bodySkin;
     private float nextBeatRing;
+    private float shutdown;
+    private float narrativeEmission = 1f;
+    private Transform fallenStorySword;
+    private bool dyingCore;
+    private Vector3 coreHome;
+    private Quaternion coreRotation;
+    private readonly List<LineRenderer> coreFractures = new List<LineRenderer>();
+    private static readonly HumanBodyBones[] ShutdownRegions = { HumanBodyBones.LeftShoulder, HumanBodyBones.RightUpperArm, HumanBodyBones.Chest, HumanBodyBones.Head };
+    private static readonly int[] ShutdownRegionIds = { Shader.PropertyToID("_WardenBody0"), Shader.PropertyToID("_WardenBody1"), Shader.PropertyToID("_WardenBody2"), Shader.PropertyToID("_WardenBody3") };
+    public void NarrativeEmission(float amount) => narrativeEmission = Mathf.Clamp01(amount);
+    public void QuietShutdown(float progress)
+    {
+        shutdown = Mathf.Clamp01(progress);
+        charge = beat = 0f;
+        orbitK = 0f;
+        if (fallenStorySword != null)
+            foreach (var r in fallenStorySword.GetComponentsInChildren<Renderer>())
+            {
+                if (r is LineRenderer || r is ParticleSystemRenderer || r.sharedMaterial == null) continue;
+                r.GetPropertyBlock(mpb);
+                mpb.SetFloat(EmissionId, 0f); mpb.SetFloat("_WardenDarkening", shutdown);
+                mpb.SetColor(TintId, Color.Lerp(Color.white, new Color(0.04f, 0.03f, 0.04f), shutdown));
+                r.SetPropertyBlock(mpb);
+            }
+        if (shutdown >= 1f) SetCore(CoreMode.Hidden);
+    }
+    public void PlantOpeningSword(Vector3 ground)
+    {
+        if (swordP2 == null) return;
+        if (plantedCopy != null) Destroy(plantedCopy.gameObject);
+        plantedCopy = WorldCopy(swordP2, "Aldren's waiting sword");
+        BladeAxis(swordP2, out _, out var tip);
+        var len = swordP2.TransformVector(tip).magnitude;
+        plantedCopy.rotation = Quaternion.FromToRotation(swordP2.TransformDirection(tip).normalized, Vector3.down) * plantedCopy.rotation;
+        plantedCopy.position = ground + Vector3.up * (len * 0.88f);
+        ShowSword(0);
+    }
+    public void TakeOpeningSword()
+    {
+        if (plantedCopy != null) Destroy(plantedCopy.gameObject);
+        plantedCopy = null;
+        ShowSword(1);
+    }
+    public Transform DropHeldSword()
+    {
+        var src = HandSword;
+        if (src == null) return null;
+        var copy = WorldCopy(src, "Aldren's fallen weapon");
+        fallenStorySword = copy;
+        ShowSword(0);
+        return copy;
+    }
     private static Mesh coreMesh;
 
     public Vector3 CorePosition => core != null ? core.position : transform.position + Vector3.up * 1.6f;
+    public Transform CoreTransform => core != null ? core : transform;
+    /// <summary>Only the ending exposes the crystal ahead of the intact chest mesh.
+    /// The gameplay interaction point and ordinary Core fitting are unchanged.</summary>
+    public void ExposeDyingCore()
+    {
+        dyingCore = true;
+        SetCore(CoreMode.Open); coreScale = scaleTarget;
+        PlaceDyingCore();
+        if (core == null || coreFractures.Count > 0) return;
+        for (var i = 0; i < 3; i++)
+        {
+            var line = MakeLine(core, "Fractured Crimson Core", 2);
+            line.useWorldSpace = false; line.positionCount = 4;
+            line.startWidth = line.endWidth = 0.012f;
+            line.startColor = line.endColor = new Color(0.055f, 0.015f, 0.025f);
+            var x = (i - 1) * 0.045f;
+            line.SetPositions(new[] { new Vector3(x, 0.15f, 0.065f), new Vector3(x + 0.018f, 0.055f, 0.12f),
+                new Vector3(x - 0.012f, -0.025f, 0.12f), new Vector3(x + 0.006f, -0.14f, 0.065f) });
+            coreFractures.Add(line);
+        }
+    }
+    private void PlaceDyingCore()
+    {
+        if (!dyingCore || core == null || chest == null) return;
+        core.position = chest.position + transform.forward * 0.4f + Vector3.up * 0.02f;
+        core.rotation = Quaternion.LookRotation(transform.forward, Vector3.up);
+    }
     public Vector3 ChestPosition => chest != null ? chest.position : transform.position + Vector3.up * 1.4f;
     public bool HasGreatsword => greatsword != null;
     /// <summary>The weapon currently in his right hand (null = empty-handed).</summary>
@@ -181,6 +261,7 @@ public sealed class WardenBody : MonoBehaviour
         var scale = transform.lossyScale.x;
         core.position = chest.position + fwd * 0.17f * scale + Vector3.up * 0.04f * scale;
         core.rotation = Quaternion.LookRotation(fwd, Vector3.up);
+        coreHome = core.localPosition; coreRotation = core.localRotation;
         go.AddComponent<MeshFilter>().sharedMesh = CoreMesh;
         coreR = go.AddComponent<MeshRenderer>();
         coreR.sharedMaterial = WardenFx.GlowMaterial;
@@ -937,6 +1018,7 @@ public sealed class WardenBody : MonoBehaviour
 
         if (core != null)
         {
+            PlaceDyingCore();
             core.localScale = Vector3.one * coreScale * pulse / Mathf.Max(0.01f, chest != null ? chest.lossyScale.x : 1f);
             coreR.enabled = coreScale > 0.01f;
             // Near-flat colour (×1.28, the player's glow), capped at ×1.6 — no bloom blob.
@@ -957,7 +1039,16 @@ public sealed class WardenBody : MonoBehaviour
             var r = bodyEmit[i];
             if (r == null) continue;
             r.GetPropertyBlock(mpb);
-            mpb.SetFloat(EmissionId, bodyBase[i] * emitK);
+            mpb.SetFloat(EmissionId, bodyBase[i] * emitK * narrativeEmission);
+            mpb.SetFloat("_WardenDarkening", shutdown);
+            if (anim != null && anim.isHuman)
+            {
+                for (var region = 0; region < ShutdownRegions.Length; region++)
+                {
+                    var bone = anim.GetBoneTransform(ShutdownRegions[region]);
+                    if (bone != null) mpb.SetVector(ShutdownRegionIds[region], bone.position);
+                }
+            }
             r.SetPropertyBlock(mpb);
         }
 
@@ -995,6 +1086,13 @@ public sealed class WardenBody : MonoBehaviour
     /// <summary>Everything back to the Phase 1 look.</summary>
     public void ResetAll()
     {
+        shutdown = 0f;
+        fallenStorySword = null;
+        dyingCore = false;
+        if (core != null) { core.localPosition = coreHome; core.localRotation = coreRotation; }
+        foreach (var fracture in coreFractures) if (fracture != null) Destroy(fracture.gameObject);
+        coreFractures.Clear();
+        narrativeEmission = 1f;
         StopAllCoroutines();
         SetCore(CoreMode.Hidden);
         coreScale = 0f;

@@ -1,0 +1,2 @@
+BurningKingdom: mean 48.71 ms; median 48.26 ms; p95 56.92 ms; 300 frames; 1920x1080; quality 0.
+Editor Game view sample; includes editor overhead and encounter state.

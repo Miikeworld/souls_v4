@@ -128,3 +128,7 @@ MonoBehaviour:
     banner: 0
     introSfx: art.burst
     rageSeconds: 15
+  guns: 0
+  shots: []
+  aimAssistCone: 24
+  shotRange: 16

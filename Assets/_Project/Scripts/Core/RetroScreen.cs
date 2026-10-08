@@ -23,6 +23,7 @@ public sealed class RetroScreen : MonoBehaviour
     private Camera cam;
     private RenderTexture rt;
     private RawImage display;
+    private Material runtimeMaterial;
 
     private void OnEnable()
     {
@@ -36,6 +37,9 @@ public sealed class RetroScreen : MonoBehaviour
 
     private void Build()
     {
+        // Cinematic grading changes only this runtime display, never its asset.
+        if (display != null) return;
+        runtimeMaterial = new Material(material) { name = "RetroScreen runtime grade" };
         var canvasGo = new GameObject("RetroScreen_Display", typeof(Canvas));
         canvasGo.transform.SetParent(transform, false);
         var canvas = canvasGo.GetComponent<Canvas>();
@@ -50,7 +54,7 @@ public sealed class RetroScreen : MonoBehaviour
         rt2.offsetMin = rt2.offsetMax = Vector2.zero;
         display = imgGo.AddComponent<RawImage>();
         display.raycastTarget = false;
-        display.material = material;
+        display.material = runtimeMaterial;
     }
 
     private void Rebuild()
@@ -82,5 +86,5 @@ public sealed class RetroScreen : MonoBehaviour
     }
 
     private void OnDisable() => Release();
-    private void OnDestroy() => Release();
+    private void OnDestroy() { Release(); if (runtimeMaterial != null) Destroy(runtimeMaterial); }
 }

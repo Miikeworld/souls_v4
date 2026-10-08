@@ -49,6 +49,7 @@ MonoBehaviour:
   edgeFx: {fileID: 0}
   contactFx: {fileID: 0}
   swingSfx: 
+  crimsonCore: 0
   attacks:
   - clip: {fileID: 7400000, guid: f3d1225ae8d42924fa0698b1e2a4057d, type: 3}
     duration: 0.83333343
@@ -99,7 +100,7 @@ MonoBehaviour:
     advanceDistance: 1
     endOnLand: 0
     useRootMotion: 1
-    rootMotionY: 0
+    rootMotionY: 1
     staminaCost: 0
     reaction: 0
   attackRange: 2.6

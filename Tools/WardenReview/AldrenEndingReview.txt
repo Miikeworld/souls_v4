@@ -1,0 +1,10 @@
+Ending capture 0: Core=(30.96, 1.15, 150.71); viewport=(0.50, 0.50, 3.04)
+Ending capture 1: Core=(30.95, 1.21, 150.74); viewport=(0.50, 0.50, 3.05)
+Ending capture 2: Core=(30.96, 0.95, 150.67); viewport=(0.52, 0.50, 5.34)
+Ending capture 3: Core=(30.96, 0.96, 150.72); viewport=(0.53, 0.50, 3.91)
+Ending capture 4: Core=(30.93, 0.95, 150.68); viewport=(0.49, 0.49, 7.84)
+Ending capture 5: Core=(30.96, 0.96, 150.71); viewport=(0.70, 0.92, -7.33)
+Body Crimson_Crowned_King: shader=Universal Render Pipeline/Stylized Weapon Wire; shutdown=1.00; shoulder=(30.74, 0.98, 150.95, 0.00)
+Ending restored player/control: PASS
+Ending gate: PASS
+Shutdown shader: PASS

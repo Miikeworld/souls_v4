@@ -125,6 +125,7 @@ public sealed class PauseMenu : MonoBehaviour
         var kb = Keyboard.current;
         var gp = Gamepad.current;
         var toggle = (kb != null && kb.escapeKey.wasPressedThisFrame) || (gp != null && gp.startButton.wasPressedThisFrame);
+        if (BossCinematics.Playing) toggle = false;
         // Other menus own Esc while open (and on the frame they closed).
         if (CheckpointMenu.IsOpen || CheckpointMenu.ClosedFrame == Time.frameCount
             || InventoryMenu.IsOpen || InventoryMenu.ClosedFrame == Time.frameCount

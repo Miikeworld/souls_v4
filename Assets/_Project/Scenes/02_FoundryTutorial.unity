@@ -107641,6 +107641,7 @@ MonoBehaviour:
   standingSlideDistance: 2
   walkingSlideDistance: 5
   runningSlideDistance: 7
+  slideDistanceScale: 1.6
   walkingSlideSpeedBoost: 1.25
   maxWalkingSlideBoostSpeed: 0
   slideSpeedBoost: 1.15
@@ -107899,6 +107900,7 @@ MonoBehaviour:
   dodgeDistance: 3.5
   backstepDistance: 2.2
   dodgeDuration: 0.45
+  dodgeDistanceScale: 1.5
   backstepDuration: 0.32
   iFrameStart: 0.04
   iFrameEnd: 0.3
@@ -107992,18 +107994,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f6e68a6092b885944aabe8ed4ded35cb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::SpellCaster
-  library:
-  - {fileID: 11400000, guid: 974d9c5cf3afc5644a597688835ab5b8, type: 2}
-  - {fileID: 11400000, guid: e9998ca69a811db47aa67281a76a90b7, type: 2}
-  - {fileID: 11400000, guid: a12c30e0d73bce44fbe4d7571fae63fd, type: 2}
-  - {fileID: 11400000, guid: c0962f0a0321a954aa320decea03b893, type: 2}
-  - {fileID: 11400000, guid: 2360ba291a9f30f4d9b0cdbb863942e6, type: 2}
-  - {fileID: 11400000, guid: d3f43301bcc203849bb49a2898e0332e, type: 2}
-  - {fileID: 11400000, guid: 15dc57c92e8dc114f8a8afca9b5985b7, type: 2}
-  - {fileID: 11400000, guid: 0002be2d2810f2e4baf3615a229bf83f, type: 2}
-  - {fileID: 11400000, guid: cd0bfd8224cac5442b89c8c182bb4ab8, type: 2}
-  slots: 000000000100000002000000
-  slotArts: []
+  library: []
+  slots: ffffffffffffffffffffffff
+  slotArts:
+  - {fileID: 0}
+  - {fileID: 0}
+  - {fileID: 0}
   techniqueNeutral: {fileID: 11400000, guid: 154d6682887842048b432e1cad498f50, type: 2}
   techniqueEarly: {fileID: 11400000, guid: 9cde51b1f6b98c04d9e99e36db082613, type: 2}
   techniqueFinisher: {fileID: 11400000, guid: 9b8eafde7e8111c409989dd6f07085ba, type: 2}

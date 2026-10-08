@@ -31,6 +31,8 @@ Shader "Hidden/CharacterPolish/Retro Preserve Ink"
             sampler2D _MainTex;
             float4 _MainTex_TexelSize;
             float _Levels, _Dither, _Saturation, _Warmth;
+            float _WardenAftermath;
+            float4 _WardenCrimsonCore, _WardenVioletCore;
             float _Vignette, _Fringe, _Scanline;
 
             static const float Bayer4x4[16] =
@@ -75,6 +77,16 @@ Shader "Hidden/CharacterPolish/Retro Preserve Ink"
 
                 c.rgb *= 1 - _Scanline * (0.5 + 0.5 * sin(i.uv.y * res.y * 3.14159));
                 c.rgb *= 1 - _Vignette * smoothstep(0.35, 0.95, length(i.uv - 0.5) * 1.4142);
+                // The held breath after the Core strike: warm stone loses colour,
+                // while saturated crimson and violet energy retain their identity.
+                float redMask = 1 - smoothstep(_WardenCrimsonCore.z * 0.75, max(0.00001, _WardenCrimsonCore.z),
+                    length((i.uv - _WardenCrimsonCore.xy) * float2(_WardenCrimsonCore.w, 1)));
+                float purpleMask = 1 - smoothstep(_WardenVioletCore.z * 0.75, max(0.00001, _WardenVioletCore.z),
+                    length((i.uv - _WardenVioletCore.xy) * float2(_WardenVioletCore.w, 1)));
+                float energy = max(redMask * smoothstep(0.18, 0.4, c.r - max(c.g, c.b)),
+                    purpleMask * smoothstep(0.12, 0.3, min(c.r, c.b) - c.g));
+                float grey = dot(c.rgb, float3(0.299, 0.587, 0.114));
+                c.rgb = lerp(c.rgb, lerp(grey.xxx, c.rgb, energy), _WardenAftermath);
                 return fixed4(c.rgb, 1);
             }
             ENDCG

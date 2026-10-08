@@ -264,6 +264,7 @@ public sealed class EruptionSpike : MonoBehaviour
 /// a project without the armoury. Spinning weapons (thrown axes, the wheel) turn
 /// about their middle; their hazard is a sphere around <see cref="Centre"/>.
 /// </summary>
+[DefaultExecutionOrder(95)]
 public sealed class SpectralBlade : MonoBehaviour
 {
     public enum Phase { Forming, Holding, Flying, Stuck, Dissolving }
@@ -281,6 +282,9 @@ public sealed class SpectralBlade : MonoBehaviour
     public float Scale => length / 1.55f;
     public float Length => length;
     public ArsenalKind Kind => kind;
+    public float DamageRadius => FlightRadius(length, Spinning);
+    public static float FlightRadius(float bladeLength, bool spinning = false)
+        => spinning ? bladeLength * 0.5f + 0.35f : 0.42f + 0.06f * bladeLength;
     public bool Spinning => spinRate != 0f;
     public Vector3 Tip => transform.position + transform.up * length;
     public Vector3 Centre => transform.position + transform.up * (length * 0.5f);
@@ -296,6 +300,7 @@ public sealed class SpectralBlade : MonoBehaviour
     private LineRenderer spine, spineInk;
     private MeshFilter ghostSource;
     private Transform ignore;
+    private WardenBlade followBlade;
     private ArsenalKind kind;
     private bool ghost;
     private float length = 1.55f, visualScale = 1f, t, formTime = 0.25f, glow, alpha = 1f, dissolve;
@@ -561,20 +566,21 @@ public sealed class SpectralBlade : MonoBehaviour
 
     /// <summary>Owner-driven weapons (wheels, impalers, the guillotine) park here; Update leaves them be.</summary>
     public void Hold() { if (State == Phase.Flying || State == Phase.Stuck) State = Phase.Holding; }
+    public void Follow(WardenBlade source) => followBlade = source;
 
     public void Dissolve(float seconds = 0.3f)
     {
         if (State == Phase.Dissolving) return;
         State = Phase.Dissolving;
+        followBlade = null;
         t = 0f;
         formTime = Mathf.Max(0.05f, seconds);
-        // The player's vanish: the blade breaks into chips along its length, every third ink.
+        // Preserve the full silhouette until the cut, then release its energy at its
+        // actual world endpoints. Steel never shrinks back into its grip.
         Edge(out var grip, out var tip);
-        var size = Mathf.Sqrt(length / 1.55f);
-        var n = Mathf.Clamp(Mathf.RoundToInt(length * 5f), 4, 12);
-        for (var i = 0; i < n; i++)
-            WardenFx.Chips(Vector3.Lerp(grip, tip, (i + 0.5f) / n), 1, 1.4f, Vector3.down * 0.25f, 0.45f,
-                           i % 3 == 0 ? WardenFx.Ink : WardenFx.Crimson, 1.1f * size);
+        damage = 0f;
+        WardenFx.WeaponVanish(grip, tip);
+        visual.gameObject.SetActive(false);
     }
 
     private void Update()
@@ -599,8 +605,6 @@ public sealed class SpectralBlade : MonoBehaviour
                 if (d >= 1f) { Destroy(gameObject); return; }
                 alpha = WardenFx.Stepped(1f - d);
                 dissolve = d;
-                // Opaque steel can't fade: it breaks apart — a quick shrink under the chips.
-                if (real) visual.localScale = Vector3.one * visualScale * Mathf.Sqrt(Mathf.Max(0f, 1f - d));
                 break;
         }
         if (flash > 0f && State != Phase.Forming) flash = Mathf.Max(0f, flash - dt);
@@ -610,6 +614,11 @@ public sealed class SpectralBlade : MonoBehaviour
     // Owners move held weapons in their own Update; trace and paint after them.
     private void LateUpdate()
     {
+        if (followBlade != null && followBlade.HasBlade && State != Phase.Dissolving)
+        {
+            transform.position = followBlade.Base;
+            transform.rotation = Quaternion.FromToRotation(Vector3.up, (followBlade.Tip - followBlade.Base).normalized);
+        }
         Trace();
         Paint();
         if (peakFrames > 0) peakFrames--;
@@ -702,8 +711,7 @@ public sealed class SpectralBlade : MonoBehaviour
             spine.enabled = spineInk.enabled = false;
             return;
         }
-        // Breaking steel shrinks toward its grip; the receding edge stays on what is left.
-        Edge(out var from, out var to, breaking && real && visualScale > 0f ? visual.localScale.y / visualScale : 1f);
+        Edge(out var from, out var to);
         var w = (real ? 0.022f : 0.03f) * Mathf.Sqrt(length);
         var a = WardenFx.Opacity;
         var col = WardenFx.Crimson;
@@ -769,8 +777,8 @@ public sealed class SpectralBlade : MonoBehaviour
         if (!hitPlayer && damage > 0f)
         {
             var near = spinning
-                ? WardenHazard.SegmentToBody(from, p1) < length * 0.5f + 0.35f
-                : WardenHazard.SegmentToBody(from - dir * 0.45f * length, p1) < 0.42f + 0.06f * length;
+                ? WardenHazard.SegmentToBody(from, p1) < DamageRadius
+                : WardenHazard.SegmentToBody(from - dir * 0.45f * length, p1) < DamageRadius;
             if (near)
             {
                 hitPlayer = true;
@@ -816,6 +824,16 @@ public sealed class SpectralBlade : MonoBehaviour
 /// </summary>
 public sealed class RainStrike : MonoBehaviour
 {
+    public const float SmallFormLead = 0.32f;
+    public const int ActiveLimit = 48;
+    private static readonly List<RainStrike> active = new List<RainStrike>();
+    public static int ActiveCount { get { active.RemoveAll(s => s == null); return active.Count; } }
+    public static bool Crowded(Vector3 point, float separation)
+    {
+        foreach (var strike in active)
+            if (strike != null && !strike.landed && Vector3.ProjectOnPlane(point - strike.ground, Vector3.up).sqrMagnitude < separation * separation) return true;
+        return false;
+    }
     private Vector3 ground, top;
     private float lead, radius, damage, length, t, fall, formLead;
     private bool big, dropping, landed, marked;
@@ -823,8 +841,9 @@ public sealed class RainStrike : MonoBehaviour
     private SpectralBlade blade;
 
     public static RainStrike Spawn(Vector3 ground, float lead, float radius, float damage, float scale, Transform owner, bool big = false,
-                                   ArsenalKind kind = ArsenalKind.Blade)
+                                   ArsenalKind kind = ArsenalKind.Blade, float weaponLength = 0f)
     {
+        if (!big && ActiveCount >= ActiveLimit) return null;
         var go = new GameObject(big ? "Judgment blade" : "Rain blade");
         var s = go.AddComponent<RainStrike>();
         s.ground = ground;
@@ -833,14 +852,17 @@ public sealed class RainStrike : MonoBehaviour
         s.damage = damage;
         s.big = big;
         s.length = kind == ArsenalKind.Blade || !WardenArsenal.Has(kind) ? 1.55f * scale : WardenArsenal.NaturalLength(kind, scale * 0.85f);
+        if (weaponLength > 0f) s.length = weaponLength;
         s.fall = big ? 0.38f : 0.18f;
-        s.formLead = big ? 0.9f : 0.32f;
+        s.formLead = big ? 0.9f : SmallFormLead;
         s.top = ground + Vector3.up * (big ? 16f : 9f) + Vector3.up * s.length;
         s.blade = SpectralBlade.Spawn(kind, -1, s.length, s.top, Quaternion.FromToRotation(Vector3.up, Vector3.down), owner,
                                       big ? 0.6f : 0.2f, chime: big, chimePitch: 0.7f);
         WardenHazard.Track(go);
+        active.Add(s);
         return s;
     }
+    private void OnDestroy() => active.Remove(this);
 
     private void Update()
     {
@@ -890,7 +912,7 @@ public sealed class RainStrike : MonoBehaviour
         mark.Release(0.12f);
         var flat = Vector3.ProjectOnPlane(WardenHazard.Feet - ground, Vector3.up).magnitude;
         var h = WardenHazard.Feet.y - ground.y;
-        if (flat <= radius && h < (big ? 4f : 2.4f)) WardenHazard.Damage(damage, ground);
+        if (flat <= radius && h >= -0.25f && h < (big ? 4f : 2.4f)) WardenHazard.Damage(damage, ground);
         if (big)
         {
             WardenFx.Impact(ground, 2.4f, shake: 0.55f, hitstop: 0.08f, debris: 12, dust: 1.6f, cracks: 1.4f);
@@ -907,6 +929,115 @@ public sealed class RainStrike : MonoBehaviour
             WardenAudio.Play("metalLight", ground, 0.38f, Random.Range(0.85f, 1.15f));
         }
     }
+}
+
+/// <summary>A temporary world-breaking cut: the same clipped circular band drives
+/// the warning and hit test. Its two eruption fronts cross the whole arena; the
+/// floor stays solid for the collapse, traversal and finale mechanics.</summary>
+public sealed class WorldRift : MonoBehaviour
+{
+    private CoreSanctum.ArenaBand band;
+    private Mesh mesh;
+    private MeshRenderer fill;
+    private LineRenderer edge;
+    private MaterialPropertyBlock block;
+    private float charge, elapsed, damage, front, nextRow;
+    private bool active, hit;
+    private const float Speed = 34f, Burn = 0.7f, Fade = 0.35f;
+    public bool DangerFinished => active && elapsed >= band.Radius / Speed + Burn;
+    public CoreSanctum.ArenaBand Band => band;
+
+    public static WorldRift Prepare(CoreSanctum.ArenaBand band)
+    {
+        var go = new GameObject("Worldsplitter central rupture");
+        var rift = go.AddComponent<WorldRift>();
+        rift.band = band;
+        rift.Build();
+        WardenHazard.Track(go);
+        return rift;
+    }
+    public void SetCharge(float value) => charge = Mathf.Clamp01(value);
+    public void Activate(float amount, float delay = 0f)
+    { active = true; damage = amount; elapsed = -Mathf.Max(0f, delay); front = nextRow = 0f; }
+
+    private void Build()
+    {
+        var boundary = new Vector3[58];
+        for (var i = 0; i < 29; i++)
+        {
+            var x = Mathf.Lerp(-band.HalfWidth, band.HalfWidth, i / 28f);
+            var z = Mathf.Sqrt(band.Radius * band.Radius - x * x);
+            boundary[i] = band.Point(z, x) + Vector3.up * 0.055f;
+            boundary[57 - i] = band.Point(-z, x) + Vector3.up * 0.055f;
+        }
+        var vertices = new Vector3[boundary.Length + 1];
+        vertices[0] = band.Center + Vector3.up * 0.055f;
+        boundary.CopyTo(vertices, 1);
+        var triangles = new int[boundary.Length * 3];
+        var colours = new Color[vertices.Length];
+        for (var i = 0; i < colours.Length; i++) colours[i] = Color.white;
+        for (var i = 0; i < boundary.Length; i++)
+        { triangles[i * 3] = 0; triangles[i * 3 + 1] = i + 1; triangles[i * 3 + 2] = (i + 1) % boundary.Length + 1; }
+        mesh = new Mesh { name = "Worldsplitter clipped third" };
+        mesh.vertices = vertices; mesh.triangles = triangles; mesh.colors = colours;
+        mesh.RecalculateBounds(); mesh.RecalculateNormals();
+        gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
+        fill = gameObject.AddComponent<MeshRenderer>();
+        fill.sharedMaterial = WardenFx.GlowMaterial;
+        fill.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; fill.receiveShadows = false;
+        block = new MaterialPropertyBlock();
+        edge = new GameObject("Rupture outline").AddComponent<LineRenderer>();
+        edge.transform.SetParent(transform, false);
+        edge.sharedMaterial = WardenFx.GlowMaterial;
+        edge.positionCount = boundary.Length; edge.SetPositions(boundary); edge.loop = true;
+        edge.useWorldSpace = true; edge.widthMultiplier = 0.13f;
+        edge.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; edge.receiveShadows = false;
+    }
+    private void Update()
+    {
+        var previous = front;
+        if (active)
+        {
+            elapsed += Time.deltaTime;
+            front = Mathf.Clamp(elapsed * Speed, 0f, band.Radius);
+            while (elapsed >= 0f && nextRow <= front)
+            {
+                foreach (var sign in new[] { -1f, 1f })
+                {
+                    var width = band.WidthAt(nextRow);
+                    var a = band.Point(nextRow * sign, -width) + Vector3.up * 0.07f;
+                    var b = band.Point(nextRow * sign, width) + Vector3.up * 0.07f;
+                    WardenFx.Line(new[] { a, b }, WardenFx.Crimson, 0.28f, 0.65f, 0f, 0.65f);
+                    for (var x = -0.7f; x <= 0.71f; x += 0.7f)
+                    {
+                        var p = band.Point(nextRow * sign, width * x);
+                        if (WardenHazard.FloorAt(p + Vector3.up * 0.3f, 0.7f, out var floor))
+                        { EruptionSpike.Spawn(floor, Random.Range(2.5f, 3.3f), 0.55f, 0.6f, false); WardenFx.Chips(floor, 3, 4f, Vector3.up, 0.5f, WardenFx.StoneCol, 1.4f); }
+                    }
+                }
+                nextRow += 1.7f;
+            }
+            var feet = WardenHazard.Feet;
+            var along = Mathf.Abs(Vector3.Dot(feet - band.Center, band.Forward));
+            var height = feet.y - band.Center.y;
+            if (elapsed >= 0f && !hit && !DangerFinished && band.Contains(feet) && along <= front + 0.3f
+                && (along >= previous - 0.6f || elapsed - along / Speed < Burn)
+                && height >= -0.25f && height < 3.3f)
+            {
+                hit = true;
+                WardenHazard.Damage(damage, band.Center);
+            }
+        }
+        var alpha = DangerFinished ? Mathf.Clamp01(1f - (elapsed - band.Radius / Speed - Burn) / Fade) : 1f;
+        var tint = WardenFx.Crimson;
+        tint.a = (active && elapsed >= 0f ? 0.15f : 0.07f + charge * 0.06f) * WardenFx.Opacity * alpha;
+        block.SetColor(WardenFx.TintId, tint); fill.SetPropertyBlock(block);
+        var lineTint = WardenFx.Glow(WardenFx.Crimson, WardenFx.Opacity * alpha);
+        edge.startColor = edge.endColor = lineTint;
+        edge.widthMultiplier = 0.13f + charge * 0.06f;
+        if (DangerFinished && alpha <= 0f) Destroy(gameObject);
+    }
+    private void OnDestroy() { if (mesh != null) Destroy(mesh); }
 }
 
 /// <summary>
@@ -1154,7 +1285,7 @@ public sealed class CrackEruption : MonoBehaviour
 /// An expanding wave on the floor — a full ring (the Twin Rupture / King's Fall
 /// shockwaves: jump it) or a sector (Ruinous Sweep: get on a wall). Drawn in the
 /// player's language: a faceted base line and a crest line at the wave's height
-/// (at most 24 facets round a full circle), both flat crimson over a 2.3x ink band, widening with the radius like ShockRing (x sqrt(r), at most 2.2),
+/// (facets increase with arena size to keep the read on the damage circle), both flat crimson over a 2.3x ink band, widening with the radius like ShockRing (x sqrt(r), at most 2.2),
 /// stepping out in four bands x Opacity as the ring grows, with crimson chips
 /// kicked up off the front (2-3 per facet every 0.1s, every fourth ink) filling
 /// the height between. Hits once while the band passes the feet.
@@ -1187,7 +1318,8 @@ public sealed class GroundWave : MonoBehaviour
         w.band = band;
         w.col = col ?? WardenFx.Crimson;
         var full = w.arc >= 359f;
-        w.segs = full ? 24 : Mathf.Clamp(Mathf.RoundToInt(w.arc / 15f), 3, 24);
+        var fullSides = Mathf.Clamp(Mathf.CeilToInt(maxRadius * 1.2f), 24, 96);
+        w.segs = full ? fullSides : Mathf.Max(3, Mathf.CeilToInt(fullSides * w.arc / 360f));
         // Full rings get a random facet phase so stacked waves don't line their corners up.
         w.spin = full ? Random.value * 15f : 0f;
         w.basePts = new Vector3[w.segs + 1];
@@ -1196,6 +1328,8 @@ public sealed class GroundWave : MonoBehaviour
         w.topInk = w.Line("Crest ink", 0);
         w.bottom = w.Line("Base", 1);
         w.top = w.Line("Crest", 1);
+        if (safeOnWall && height > 1.5f && speed > 0f)
+            CoreSanctum.Active?.SustainWallCharge((maxRadius - startRadius) / speed + 0.15f);
         WardenHazard.Track(go);
         return w;
     }
@@ -1230,9 +1364,11 @@ public sealed class GroundWave : MonoBehaviour
     private void Update()
     {
         var dt = Time.deltaTime;
-        r += speed * dt;
+        var previous = r;
+        r = Mathf.Min(maxR, r + speed * dt);
         clock += dt;
-        if (r >= maxR) { Destroy(gameObject); return; }
+        // Process the last swept interval before disposal (also robust to a slow frame).
+        if (r >= maxR) Destroy(gameObject);
         var k = r / maxR;
         // Four bands; the last one still shows (the ring hurts until it reaches maxR).
         var a = WardenFx.Stepped(1f - k * 0.75f) * WardenFx.Opacity;
@@ -1273,7 +1409,7 @@ public sealed class GroundWave : MonoBehaviour
         var rel = WardenHazard.Feet - centre;
         var h = rel.y;
         rel.y = 0f;
-        if (Mathf.Abs(rel.magnitude - r) > band || h >= height) return;
+        if (rel.magnitude < previous - band || rel.magnitude > r + band || h >= height) return;
         if (arc < 359f && Vector3.Angle(fwd, rel) > arc * 0.5f) return;
         if (safeOnWall && WardenHazard.WallRunning) return;
         hit = true;
@@ -1333,9 +1469,9 @@ public sealed class BladeWave : MonoBehaviour
     {
         var dt = Time.deltaTime;
         var prev = s;
-        s += speed * dt;
+        s = Mathf.Min(length, s + speed * dt);
         clock += dt;
-        if (s >= length) { Destroy(gameObject); return; }
+        if (s >= length) Destroy(gameObject);
         var p = origin + dir * s + Vector3.up * 0.05f;
         // A crescent edge leaning forward — reads as a cut travelling, not a wall.
         var mid = p + Vector3.up * height * 0.5f + dir * 0.35f;
@@ -1429,7 +1565,7 @@ public sealed class FloodField : MonoBehaviour
             {
                 // Liquid cracks crawl outward from the sword, reaching further each beat.
                 nextCrack = t + 0.22f;
-                var reach = Mathf.Lerp(2f, sanctum != null ? sanctum.OuterRadius : 14f, k);
+                var reach = Mathf.Lerp(2f, sanctum != null ? sanctum.WaveReach(origin) : 14f, k);
                 WardenFx.Cracks(origin, 3, reach, WardenFx.Crimson, 0.2f, warn - t + burn * 0.5f + 0.4f);
                 // Elsewhere the floor answers with a crack (the sanctum stamps the warn's sigils).
                 if (sanctum != null && k > 0.35f)
@@ -1558,7 +1694,7 @@ public sealed class WallChase : MonoBehaviour
 public sealed class AxeWheel : MonoBehaviour
 {
     private Vector3 origin, dir, side;
-    private float lane, warn, speed, damage, t, s, nextSpark, nextGroove;
+    private float lane, warn, speed, damage, t, s, nextSpark, nextGroove, halfWidth;
     private bool rolling, hit;
     private SpectralBlade wheel;
     private WardenMark strip;
@@ -1576,10 +1712,11 @@ public sealed class AxeWheel : MonoBehaviour
         w.warn = warn;
         w.speed = speed;
         w.damage = damage;
+        w.halfWidth = 0.75f * size;
         var len = WardenArsenal.NaturalLength(kind, size) * 0.95f;
         w.wheel = SpectralBlade.Spawn(kind, -1, len, floorStart, Quaternion.LookRotation(w.dir, Vector3.up), owner, 0.25f, true, 0.8f);
         w.wheel.SetSpin(Vector3.right, 260f);
-        w.strip = WardenMark.Line(floorStart, floorStart + w.dir * laneLength, 0.75f * size, WardenFx.Crimson, 0.05f, 0.12f);
+        w.strip = WardenMark.Line(floorStart, floorStart + w.dir * laneLength, w.halfWidth, WardenFx.Crimson, 0.05f, 0.12f);
         w.lastGroove = floorStart;
         WardenHazard.Track(go);
         return w;
@@ -1635,7 +1772,7 @@ public sealed class AxeWheel : MonoBehaviour
             var rel = WardenHazard.Feet - origin;
             var along = Vector3.Dot(rel, dir);
             var lateral = Mathf.Abs(Vector3.Dot(rel, side));
-            if (along >= prev - 0.7f && along <= s + 0.7f && lateral <= 0.75f && rel.y < Height * 0.8f && !WardenHazard.WallRunning)
+            if (along >= prev - 0.7f && along <= Mathf.Min(s, lane) + 0.7f && lateral <= halfWidth && rel.y < Height * 0.8f && !WardenHazard.WallRunning)
             {
                 hit = true;
                 if (WardenHazard.Damage(damage, p)) { WardenFx.Star(WardenHazard.Chest, WardenFx.Crimson, dir, 1.3f); HitFx.Spawn(WardenHazard.Chest, dir, 1.2f, WardenFx.Crimson); }
@@ -1694,7 +1831,7 @@ public sealed class GuillotineDrop : MonoBehaviour
         g.hang = mid + Vector3.up * (len + 6f);
         g.rest = mid + Vector3.up * (len * 0.72f);
         g.blade = SpectralBlade.Spawn(kind, -1, len, g.hang, rot, owner, 0.5f, true, 0.55f);
-        g.strip = WardenMark.Line(floorStart, floorStart + g.dir * extent, g.halfWidth, WardenFx.Crimson, 0.08f, 0.16f);
+        g.strip = WardenMark.Line(floorStart - g.dir * 0.5f, floorStart + g.dir * (extent + 0.5f), g.halfWidth, WardenFx.Crimson, 0.08f, 0.16f);
         WardenHazard.Track(go);
         return g;
     }
@@ -1738,9 +1875,12 @@ public sealed class GuillotineDrop : MonoBehaviour
         var mid = origin + dir * extent * 0.55f;
         var rel = WardenHazard.Feet - origin;
         var along = Vector3.Dot(rel, dir);
-        if (along >= -0.5f && along <= extent + 0.5f && Mathf.Abs(Vector3.Dot(rel, side)) <= halfWidth && rel.y < 4f)
+        if (along >= -0.5f && along <= extent + 0.5f && Mathf.Abs(Vector3.Dot(rel, side)) <= halfWidth && rel.y >= -0.25f && rel.y < 4f)
             WardenHazard.Damage(damage, mid);
         WardenFx.Impact(mid, 2.6f, 0.6f, 0.09f, 14, 1.4f, 0f);
+        foreach (var sign in new[] { -1f, 1f })
+            WardenFx.Line(new[] { origin + side * (halfWidth * sign) + Vector3.up * 0.06f,
+                origin + dir * extent + side * (halfWidth * sign) + Vector3.up * 0.06f }, WardenFx.Crimson, 0.2f, 0.65f, 0.01f, 0.65f);
         var groove = new List<Vector3>();
         for (var d = 0f; d <= extent; d += 0.8f)
             groove.Add(origin + dir * d + side * Random.Range(-0.12f, 0.12f) + Vector3.up * 0.04f);

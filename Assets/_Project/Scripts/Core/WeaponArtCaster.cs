@@ -70,6 +70,9 @@ public sealed class WeaponArtCaster : MonoBehaviour, IAbilitySlots
         attack = GetComponent<AttackController>();
         locomotion = GetComponent<PlayerLocomotion>();
         dodge = GetComponent<DodgeController>();
+        // A scene not yet re-synced after the gun-art swap holds missing refs
+        // to the archived arts — drop them rather than null-deref in the HUD/menus.
+        if (library != null) library = System.Array.FindAll(library, a => a != null);
         if (library == null || library.Length == 0) library = DefaultArts();
         if (slots == null || slots.Length != 3) slots = new[] { 0, 1, 2 };
         if (slotArts != null && slotArts.Length == slots.Length)
@@ -215,7 +218,21 @@ public sealed class WeaponArtCaster : MonoBehaviour, IAbilitySlots
         if (!use.WasPressedThisFrame() || attack == null) return;
         var art = SlotArt(selected);
         if (art == null) return;
-        attack.TryStartArt(art, () => use.IsPressed());
+        // Combo slots (gun arts): Q while a step of this slot's chain runs
+        // queues the next step, like the normal attack string; past the last
+        // step (or from another move) Q starts the chain again.
+        var next = attack.ActiveArt != null && attack.ActiveArt.followUp != null
+                   && InChain(art, attack.ActiveArt) ? attack.ActiveArt.followUp : null;
+        if (!attack.TryStartArt(next ?? art, () => use.IsPressed()) && next != null) mana?.Deny();
+    }
+
+    /// <summary>True when <paramref name="running"/> is a step of the combo
+    /// that starts at <paramref name="head"/>.</summary>
+    private static bool InChain(WeaponArt head, WeaponArt running)
+    {
+        for (var (a, guard) = (head, 0); a != null && guard < 16; a = a.followUp, guard++)
+            if (a == running) return true;
+        return false;
     }
 
     /// <summary>The launcher art (Upper Attack) — fired on RMB during the

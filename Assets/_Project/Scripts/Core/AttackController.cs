@@ -87,8 +87,16 @@ public sealed class AttackController : MonoBehaviour, IRootMotionOwner
     public float NormalizedAge => actDuration > 0f ? attackAge / actDuration : 0f;
     public int ContactWindow => CurrentWindow();
     private float RecoveryAt => Mathf.Max(actHitEnd,
-        actArt != null && actArt.projectile != null && (actArt.projectile.wave || actArt.projectile.prefab != null) ? actArt.projectile.spawnTime * actDuration : 0f)
+        actArt != null && actArt.IsGunArt ? LastShotTime(actArt) * actDuration
+        : actArt != null && actArt.projectile != null && (actArt.projectile.wave || actArt.projectile.prefab != null) ? actArt.projectile.spawnTime * actDuration : 0f)
         + (actArt != null ? actArt.recoveryTransitionDelay : 0.06f);
+
+    private static float LastShotTime(WeaponArt art)
+    {
+        var last = 0f;
+        foreach (var s in art.shots) if (s != null && s.time > last) last = s.time;
+        return last;
+    }
     /// <summary>True once the hit window has passed — recovery is dodge-cancellable.</summary>
     public bool InRecovery => IsAttacking && !channeling &&
         (actDive ? Phase == PlungePhase.Land && plungeContactHeld && plungeAge >= 0.16f : attackAge >= RecoveryAt);
@@ -233,6 +241,8 @@ public sealed class AttackController : MonoBehaviour, IRootMotionOwner
     private float actDuration, actHitStart, actHitEnd, actDamage, actRange, actArc, actAdvance, actPoise;
     private WeaponArt actArt;
     private int cueMask, sfxMask;
+    private long shotMask;
+    private GunProps gunProps;
     private bool artProjFired;
     private System.Func<bool> channelHeld;
     private bool channeling;
@@ -351,6 +361,8 @@ public sealed class AttackController : MonoBehaviour, IRootMotionOwner
         if (ultMeter == null) ultMeter = gameObject.AddComponent<UltCharge>();
         crimson = GetComponent<CrimsonInstability>();
         if (crimson == null) crimson = gameObject.AddComponent<CrimsonInstability>();
+        gunProps = GetComponent<GunProps>();
+        if (gunProps == null) gunProps = gameObject.AddComponent<GunProps>();
         animator = FindValidAnimator();
         if (animator != null) grounding = animator.GetComponent<FootGrounding>();
         if (GetComponent<BladeRibbon>() == null) gameObject.AddComponent<BladeRibbon>();
@@ -688,6 +700,7 @@ public sealed class AttackController : MonoBehaviour, IRootMotionOwner
         artBloomFired = false;
         artBloomAt = art.bloomPunch > 0f && windows.Length > 0 ? windows[0].x : -1f;
         cueMask = sfxMask = 0;
+        shotMask = 0;
         artProjFired = false;
         channelHeld = held;
         channeling = false;
@@ -783,7 +796,19 @@ public sealed class AttackController : MonoBehaviour, IRootMotionOwner
             PostPulse.Pulse(actArt.bloomPunch);
         }
 
-        if (!artProjFired && actArt.projectile != null && (actArt.projectile.prefab != null || actArt.projectile.wave) && nt >= actArt.projectile.spawnTime)
+        // Gun arts: each authored shot fires once from its hand's muzzle; the
+        // single-spawn projectile path below is skipped for them.
+        if (actArt.IsGunArt && gunProps != null)
+        {
+            var shots = actArt.shots;
+            for (var i = 0; i < shots.Length && i < 63; i++)
+                if ((shotMask & (1L << i)) == 0 && shots[i] != null && nt >= shots[i].time)
+                {
+                    shotMask |= 1L << i;
+                    gunProps.Fire(actArt, shots[i].hand, lockTarget, actPoise);
+                }
+        }
+        else if (!artProjFired && actArt.projectile != null && (actArt.projectile.prefab != null || actArt.projectile.wave) && nt >= actArt.projectile.spawnTime)
         {
             artProjFired = true;
             var dir = lockTarget != null

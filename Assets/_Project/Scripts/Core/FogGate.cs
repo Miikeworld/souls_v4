@@ -47,6 +47,11 @@ public sealed class FogGate : MonoBehaviour
         var b = Boss;
         if (b == null) return;
         if (other.GetComponentInParent<PlayerLocomotion>() == null) return;
+        if (boss is BossLord && CoreSanctum.Active != null)
+        {
+            var royal = CoreSanctum.Active.GetComponent<WardenRoyalGate>();
+            if (royal != null && !royal.EntranceOpened) return;
+        }
         b.Engage(); // no-ops unless dormant — Stay covers re-entry and rest-inside
     }
 }

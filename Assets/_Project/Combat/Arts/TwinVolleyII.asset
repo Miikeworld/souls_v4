@@ -1,0 +1,93 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 39eb49104c4df6349a155343459311ae, type: 3}
+  m_Name: TwinVolleyII
+  m_EditorClassIdentifier: Assembly-CSharp::WeaponArt
+  contactMotionReviewed: 0
+  bladeEdgeFx: {fileID: 0}
+  ribbonLife: 0.12
+  visualTheme: 0
+  contactMode: 2
+  recoveryTransitionDelay: 0.06
+  trailWindows: []
+  contactHeight: 1.6
+  contactFx: {fileID: 0}
+  artName: Twin Volley II
+  shortName: TWIN
+  stateName: GunTwin2
+  icon: GunTwin
+  manaCost: 4
+  duration: 1.1212121
+  hitWindows:
+  - {x: 0.12, y: 0.696}
+  rehitInterval: 0
+  damagePerHit: 9
+  poiseDamage: 6
+  range: 2
+  arc: 90
+  advance: 0
+  useRootMotion: 1
+  rootMotionY: 0
+  cooldown: 0
+  loopState: 
+  loopEndState: 
+  loopEndDuration: 0.45
+  loopMaxTime: 1.6
+  manaPerSecond: 12
+  loopHitInterval: 0.35
+  fxCues: []
+  projectile:
+    wave: 0
+    waveSize: {x: 2.4, y: 1.6}
+    maxTravel: 0
+    prefab: {fileID: 0}
+    spawnTime: 0.12
+    speed: 60
+    radius: 0.2
+    life: 0.36666667
+    damage: 9
+    count: 1
+    spreadDeg: 0
+    homing: 1
+    pierce: 0
+  sfxCues: []
+  damageKind: 0
+  bloomPunch: 0
+  hitstop: 0
+  shake: 0.08
+  family: 0
+  aim: 1
+  reaction: 0
+  staminaCost: 0
+  summonScale: 1
+  followUp: {fileID: 11400000, guid: 5e3589afc1087ac41a2b12ff3736cdce, type: 2}
+  launch: 0
+  launchMax: 0
+  spike: 0
+  airChase: 0
+  burst:
+    enabled: 0
+    timeScale: 0.05
+    flashTime: 0.07
+    banner: 1
+    introSfx: art.burst
+    rageSeconds: 15
+  guns: 2
+  shots:
+  - time: 0.12
+    hand: 2
+  - time: 0.405
+    hand: 2
+  - time: 0.676
+    hand: 0
+  aimAssistCone: 22
+  shotRange: 16

@@ -1,0 +1,42 @@
+--- !u!114 &831245540
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 831245539}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b4cc914e116e49b488beb21e0cb6bd24, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BossLord
+  displayName: Vess, Hollow Blade
+  phaseAt: 0.5
+  reviveAt: 0.4
+  judgmentAt: 0.22
+  crownTenAt: 0.34
+  finaleAt: 0.12
+  walkSpeed: 2.2
+  phase2Haste: 1.3
+  phase3Haste: 1.1
+  leashRange: 45
+  turnSpeed: 320
+  gravity: -20
+  heavyWalk: 0.72
+  teleportRange: 3.5
+  flankAngle: 75
+  dodgeChance: 0.3
+  dodgeSpeed: 2.6
+  poiseMax: 80
+  poiseRegen: 8
+  poiseRegenDelay: 1.8
+  staggerTime: 1.6
+  corePoiseMax: 140
+  exposedPoiseScale: 2.5
+  bossAnimator: {fileID: 212649061}
+  sanctum: {fileID: 275981521}
+  runSpeed: 5.4
+  runFrom: 6.5
+  kiteTimeout: 1.4
+  strafeChance: 0.6
+  maxWarpSpeed: 11

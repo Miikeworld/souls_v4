@@ -4,13 +4,10 @@ using UnityEditor;
 using UnityEngine;
 
 /// <summary>
-/// Dresses the Core Sanctum (built by <see cref="ProjectRestartWarden"/>) in the same
-/// Synty PolygonDungeon kit as the ruin level that leads to it, so the final fight
-/// stops reading as grey blockout: tiled floors, kit wall modules, round pillars,
-/// braziers with fire, statues and candles at the throne, banners and chains on the
-/// standing walls, crimson Corestone gem clusters for the sconces and the throne
-/// crystal, rubble and rock platforms for the floating debris, a tiled causeway
-/// with a broken railing.
+/// Dresses the Core Sanctum (built by <see cref="ProjectRestartWarden"/>) in the
+/// PolygonDarkFantasy cathedral kit, using Demo_Cathedral_01's pointed arcade,
+/// stacked clerestory windows, buttresses and broken roof silhouette. The existing
+/// PolygonDungeon floor/throne kit joins the approach to the ruined royal court.
 /// Gameplay is untouched: every collider, piece root and role stays procedural
 /// (vendor colliders are disabled). Each piece's kit art is parented under that
 /// piece's "Visual" transform, so it tears, floats, topples and falls with it; the
@@ -23,6 +20,7 @@ using UnityEngine;
 internal static class ProjectRestartWardenDress
 {
     private const string Kit = "Assets/ThirdParty/Synty/PolygonDungeon/Prefabs";
+    private const string CathedralKit = "Assets/ThirdParty/Synty/PolygonDarkFantasy/Prefabs";
     private const float FloorLower = 0.04f;
 
     private enum Align { Centre, Bottom, Top }
@@ -48,12 +46,13 @@ internal static class ProjectRestartWardenDress
         DressWalls(root, wallH, wallT, slabLen, doorW);
         for (var k = 0; k < 8; k++) DressPillar(root, k);
         DressDebris(root);
-        DressThrone(root);
+        DressThrone(root, outerR);
         DressSconces(root);
         DressApproach(root);
+        DressSkyline(root, outerR);
 
         var styled = ProjectRestartMechanicalEnvironment.StyleTree(root.gameObject);
-        return $"Sanctum dressed with the PolygonDungeon kit: {placed} kit pieces, {styled} renderers given the Mechanical Environment pass"
+        return $"Burning Kingdom cathedral court: {placed} DarkFantasy/Dungeon kit pieces, 22–28 m broken arcade, ruined city backdrop; {styled} renderers given the Mechanical Environment pass"
                + (missing.Count > 0 ? ". Missing prefabs (procedural kept there): " + string.Join(", ", missing) : ".");
     }
 
@@ -99,7 +98,7 @@ internal static class ProjectRestartWardenDress
         return true;
     }
 
-    /// <summary>An outer ring section: two rows of tangential tiles, a brazier on the
+    /// <summary>An outer ring section: rows fill the complete annulus, a brazier on the
     /// sections that survive (they fall or float with the section).</summary>
     private static void DressWedge(Transform root, int k, float platformR, float outerR)
     {
@@ -112,8 +111,11 @@ internal static class ProjectRestartWardenDress
         var az = k * 45f;
         var art = Group(vis, "Kit floor");
         const float cell = 2.4f;
-        foreach (var r in new[] { platformR + 1.35f, platformR + 3.85f })
+        var rows = Mathf.Max(1, Mathf.CeilToInt((outerR - platformR - 0.3f) / cell));
+        var depth = (outerR - platformR - 0.3f) / rows;
+        for (var row = 0; row < rows; row++)
         {
+            var r = platformR + 0.15f + depth * (row + 0.5f);
             var arcLen = 2f * Mathf.PI * r * (40f / 360f);
             var n = Mathf.Max(1, Mathf.FloorToInt(arcLen / cell));
             for (var i = 0; i < n; i++)
@@ -121,10 +123,20 @@ internal static class ProjectRestartWardenDress
                 var a = az - 20f + 40f * (i + 0.5f) / n;
                 var d = Az(a);
                 var at = new Vector3(d.x * r, 0f, d.y * r) - pivot;
-                if (k == 0 && r > platformR + 2f && Mathf.Abs(a - az) < 12f) continue; // under the throne dais
-                Box(art, Tiles[rng.Next(Tiles.Length)], at, new Vector3(cell * 0.98f, float.NaN, cell * 0.98f), a, Align.Top, false);
+                if (k == 0 && r > outerR - 4.7f && Mathf.Abs(a - az) < 5f) continue; // under the throne dais
+                Box(art, Tiles[rng.Next(Tiles.Length)], at, new Vector3(arcLen / n * 0.98f, float.NaN, depth * 0.98f), a, Align.Top, false);
             }
         }
+        // Fallen masonry stays in the outermost strip; none is placed on the surviving disc.
+        if (k != 4)
+            for (var i = 0; i < 2; i++)
+            {
+                var a = az + (i == 0 ? -18f : 17f);
+                var d = Az(a);
+                var at = new Vector3(d.x * (outerR - 0.9f), 0f, d.y * (outerR - 0.9f)) - pivot;
+                Box(art, "SM_Prop_Rubble_Pile_Burnt_0" + (1 + k % 3), at,
+                    new Vector3(2.2f, 0.85f, 1.5f), a, Align.Bottom, false);
+            }
         // A brazier near the wall on every other section; static sections keep theirs.
         if (k % 2 == 0 && k != 0)
         {
@@ -137,7 +149,7 @@ internal static class ProjectRestartWardenDress
 
     // ------------------------------------------------------------------ walls & pillars
 
-    private static readonly string[] WallModules = { "SM_Env_Wall_01", "SM_Env_Wall_02", "SM_Env_Wall_03", "SM_Env_Wall_04", "SM_Env_Wall_05" };
+    private static readonly string[] WallModules = { "SM_Bld_Wall_Ruin_01", "SM_Bld_Wall_Ruin_02", "SM_Bld_Wall_Ruin_03", "SM_Bld_Wall_Ruin_04" };
 
     private static void DressWalls(Transform root, float wallH, float wallT, float slabLen, float doorW)
     {
@@ -149,30 +161,37 @@ internal static class ProjectRestartWardenDress
             if (vis == null) continue;
             var box = piece.GetComponent<BoxCollider>();
             var len = box != null ? box.size.x : slabLen;
+            var faceHeight = box != null ? box.size.y : wallH;
+            var faceBottom = (box != null ? box.center.y : 0f) - faceHeight * 0.5f;
+            var moving = name.StartsWith("WallSlab");
             HideSurface(vis);
             // Cracks / run marks sit on the inner face: push them clear of the kit modules.
             LiftStrips(vis, 0f, name.StartsWith("WallSlab") ? 0.09f : 0.06f);
             var art = Group(vis, "Kit wall");
-            // Two tiers of modules, about four metres each, inner face flush with the collider.
-            var tiers = 2;
-            var tierH = wallH / tiers;
+            // Fit masonry to the actual collider. Stack moving wall courses so taller
+            // run faces retain stone detail; all architecture rides the moving Visual.
             var n = Mathf.Max(1, Mathf.RoundToInt(len / 4f));
             var mw = len / n;
-            for (var t = 0; t < tiers; t++)
+            var rows = moving ? Mathf.CeilToInt(faceHeight / 6f) : 1;
+            var rowHeight = faceHeight / rows;
             for (var i = 0; i < n; i++)
+            for (var row = 0; row < rows; row++)
             {
                 var x = -len * 0.5f + mw * (i + 0.5f);
-                var y = -wallH * 0.5f + tierH * t;
-                var module = WallModules[rng.Next(WallModules.Length)];
-                Box(art, module, new Vector3(x, y, 0f), new Vector3(mw * 1.01f, tierH * 1.01f, wallT), 0f, Align.Bottom, true);
+                // Wall-run marks need an uninterrupted, flat readable face.
+                var module = moving ? "SM_Bld_Base_Wall_01" : WallModules[rng.Next(WallModules.Length)];
+                Box(art, module, new Vector3(x, faceBottom + row * rowHeight, 0f),
+                    new Vector3(mw * 1.01f, rowHeight, wallT), 0f, Align.Bottom, true);
             }
             if (name.StartsWith("Wall_Door"))
             {
-                // A heavy jamb on the doorway side.
+                // Twin ruined gate towers frame the approach without bridging the fog gate.
                 var side = name.EndsWith("L") ? 1f : -1f;
-                Box(art, "SM_Env_Pillar_Square_02", new Vector3(side * len * 0.5f, -wallH * 0.5f, 0f), new Vector3(1.5f, wallH + 0.3f, 1.5f), 0f, Align.Bottom, false);
+                Box(art, "SM_Bld_Buttress_Pillar_04", new Vector3(side * (len * 0.5f - 0.8f), -piece.localPosition.y, -0.8f),
+                    new Vector3(2.2f, 23.5f, 2.8f), 0f, Align.Bottom, false);
             }
-            else if (!name.StartsWith("WallSlab"))
+            DressCathedralBay(art, len, wallT, -piece.localPosition.y, name);
+            if (!name.StartsWith("WallSlab") && !name.StartsWith("Wall_Door"))
             {
                 // Standing walls: banners and chains — the old court's colours, torn.
                 var face = wallT * 0.5f + 0.12f;
@@ -180,6 +199,58 @@ internal static class ProjectRestartWardenDress
                 Box(art, "SM_Prop_Wall_Banner_0" + (1 + rng.Next(6)), new Vector3(len * 0.28f, wallH * 0.5f - 1.2f, face), new Vector3(float.NaN, 3.6f, float.NaN), 180f, Align.Top, false);
                 Box(art, "SM_Prop_Chain_0" + (1 + rng.Next(8)), new Vector3(0f, wallH * 0.5f - 0.4f, face), new Vector3(float.NaN, 2.6f, float.NaN), 0f, Align.Top, false);
             }
+        }
+    }
+
+    /// <summary>The Cathedral demo's repeated pointed arch / tall-window / buttress
+    /// composition. Heights are authored in metres independently of gameplay wall size.</summary>
+    private static void DressCathedralBay(Transform art, float length, float wallT, float floorY, string pieceName)
+    {
+        var bays = Mathf.Max(1, Mathf.RoundToInt(length / 8.4f));
+        var width = length / bays;
+        var outward = -wallT * 0.5f - 0.85f;
+        var door = pieceName.StartsWith("Wall_Door");
+        var moving = pieceName.StartsWith("WallSlab");
+        for (var i = 0; i < bays; i++)
+        {
+            var x = -length * 0.5f + width * (i + 0.5f);
+            var height = door ? 22f : 24f + (i % 3) * 2f;
+            var at = new Vector3(x, floorY, outward);
+            // Open arches alternate with soaring tracery; a few broken crowns leave views
+            // into the burning city instead of making an unbroken circular wall.
+            Box(art, "SM_Bld_Wall_Archway_02", at, new Vector3(width * 0.95f, height * 0.63f, 1.3f), 0f, Align.Bottom, true);
+            if (i % 2 == 0)
+                Box(art, "SM_Bld_Wall_Window_Tall_0" + (moving ? "3" : "1"), at + new Vector3(0f, height * 0.42f, -0.6f),
+                    new Vector3(width * 0.76f, height * 0.58f, 1.2f), 0f, Align.Bottom, true);
+            else
+                Box(art, "SM_Bld_Wall_Ruin_End_03", at + Vector3.up * (height * 0.55f),
+                    new Vector3(width * 0.85f, height * 0.31f, 1.1f), 0f, Align.Bottom, true);
+
+            Box(art, "SM_Bld_Buttress_Pillar_04", at + new Vector3(-width * 0.48f, 0f, -1.25f),
+                new Vector3(1.65f, height - 1f, 2.8f), 0f, Align.Bottom, false);
+            Box(art, "SM_Bld_Buttress_01", at + new Vector3(width * 0.46f, 0f, -2.8f),
+                new Vector3(1.6f, height * 0.66f, 5.8f), 0f, Align.Bottom, false);
+            Box(art, "SM_Bld_Buttress_Pillar_Cap_01", at + new Vector3(-width * 0.48f, height - 1f, -1.25f),
+                new Vector3(2f, 1f, 3f), 0f, Align.Bottom, false);
+
+            if (!door && i % 2 == 0)
+            {
+                // Roof fragments project over the perimeter only: the middle remains open sky.
+                Box(art, "SM_Bld_Roof_Ruin_Straight_0" + (1 + i % 5), at + new Vector3(0f, height - 5f, 1.7f),
+                    new Vector3(width * 0.95f, 3.1f, 6.2f), 0f, Align.Bottom, true);
+                var ribCentre = at + new Vector3(width * 0.3f, height - 4.7f, 3.3f);
+                var rib = Box(art, "SM_Bld_Beam_Broken_01", ribCentre,
+                    new Vector3(0.55f, 0.65f, 8f), 0f, Align.Centre, false);
+                if (rib != null)
+                {
+                    var tilt = Quaternion.Euler(-23f, 0f, 0f);
+                    rib.transform.localPosition = ribCentre + tilt * (rib.transform.localPosition - ribCentre);
+                    rib.transform.localRotation = tilt * rib.transform.localRotation;
+                }
+            }
+            if (!moving)
+                Box(art, "SM_Prop_Gargoyle_Statue_Alt_01", at + new Vector3(-width * 0.48f, height - 0.5f, -1.25f),
+                    new Vector3(float.NaN, 1.4f, float.NaN), 180f, Align.Bottom, false);
         }
     }
 
@@ -197,7 +268,7 @@ internal static class ProjectRestartWardenDress
         var art = Group(vis, "Kit pillar");
         var broken = h < 7f;
         var name = broken ? (rng.Next(2) == 0 ? "SM_Env_Pillar_Broken_01" : "SM_Env_Pillar_Broken_02")
-                          : "SM_Env_Pillar_Round_0" + (1 + rng.Next(3));
+                          : "SM_Bld_Pillar_0" + (1 + rng.Next(5));
         Box(art, name, Vector3.zero, new Vector3(1.45f, h, 1.45f), rng.Next(4) * 90f, Align.Bottom, false);
         if (broken) Box(art, "SM_Env_Pillar_Broken_Pile_0" + (1 + rng.Next(2)), new Vector3(0.9f, 0f, 0.4f), new Vector3(2f, float.NaN, 2f), rng.Next(360), Align.Bottom, false);
     }
@@ -228,7 +299,7 @@ internal static class ProjectRestartWardenDress
 
     // ------------------------------------------------------------------ throne & sconces
 
-    private static void DressThrone(Transform root)
+    private static void DressThrone(Transform root, float outerR)
     {
         var wedge = root.Find("Ring_0");
         var vis = wedge != null ? wedge.Find("Visual") : null;
@@ -236,10 +307,16 @@ internal static class ProjectRestartWardenDress
         var crystal = vis.Find("Corestone crystal");
         var art = Group(vis, "Kit throne");
         var pivot = wedge.localPosition;
-        var throne = new Vector3(0f, 0f, 13.3f) - pivot;
+        var throne = new Vector3(0f, 0f, outerR - 2.2f) - pivot;
+        // The throne retains its interactable Core position and low dais. Its towering
+        // broken baldachin supplies the royal scale without enlarging that interaction.
+        Box(art, "SM_Bld_Wall_Archway_01", throne + new Vector3(0f, 0f, 3.4f),
+            new Vector3(12f, 22f, 2f), 180f, Align.Bottom, true);
+        Box(art, "SM_Bld_Wall_Window_Huge_Cropped_01", throne + new Vector3(0f, 10f, 4.6f),
+            new Vector3(10.5f, 16f, 1.2f), 180f, Align.Bottom, true);
         // Statues of the old kings either side, candles on the dais steps.
-        Box(art, "SM_Env_Statue_0" + (1 + rng.Next(4)), throne + new Vector3(-3.4f, 0f, 0.4f), new Vector3(float.NaN, 3.4f, float.NaN), 160f, Align.Bottom, false);
-        Box(art, "SM_Env_Statue_0" + (1 + rng.Next(4)), throne + new Vector3(3.4f, 0f, 0.4f), new Vector3(float.NaN, 3.4f, float.NaN), 200f, Align.Bottom, false);
+        Box(art, "SM_Prop_Statue_01", throne + new Vector3(-4.8f, 0f, 0.8f), new Vector3(float.NaN, 5.5f, float.NaN), 160f, Align.Bottom, false);
+        Box(art, "SM_Prop_Statue_02", throne + new Vector3(4.8f, 0f, 0.8f), new Vector3(float.NaN, 6.2f, float.NaN), 200f, Align.Bottom, false);
         for (var i = 0; i < 5; i++)
         {
             var d = Az(-60f + 30f * i);
@@ -261,6 +338,76 @@ internal static class ProjectRestartWardenDress
             }
             if (any) foreach (var r in crystal.GetComponentsInChildren<MeshRenderer>(true)) r.enabled = false;
         }
+    }
+
+    // ------------------------------------------------------------------ ruined city
+
+    private static void DressSkyline(Transform root, float outerR)
+    {
+        var city = Group(root, "Burning Kingdom skyline");
+        // The close ruins frame eight burning streets, leaving the south approach open.
+        // Everything here is visual-only, outside the collision floor and fall-return net.
+        var streets = new[] { -145f, -110f, -70f, -35f, 35f, 70f, 110f, 145f };
+        for (var i = 0; i < streets.Length; i++)
+        {
+            var angle = streets[i];
+            var d = Az(angle);
+            var at = new Vector3(d.x, 0f, d.y) * (outerR + 19f);
+            at.y = -4f;
+            Box(city, "SM_Bld_Ruin_0" + (1 + i % 5), at,
+                new Vector3(15f, 13f + i % 3 * 2f, 12f), angle + 180f, Align.Bottom, false);
+            Box(city, "SM_Prop_Rubble_Pile_Burnt_0" + (1 + i % 3), at + Vector3.up * 3.5f,
+                new Vector3(8f, 1.6f, 6f), angle, Align.Bottom, false);
+            var fire = new GameObject("City fire " + i.ToString("00")).transform;
+            fire.SetParent(city, false);
+            fire.localPosition = new Vector3(d.x * (outerR + 17.5f), -0.5f, d.y * (outerR + 17.5f));
+        }
+
+        // Midground castle wards: paired window towers and steep roofs, with alternating
+        // roof damage so the skyline reads as a ruined city rather than repeated spires.
+        for (var i = 0; i < 13; i++)
+        {
+            var angle = -145f + i * (290f / 12f);
+            var d = Az(angle);
+            var radius = outerR + 38f + (i % 3) * 3.5f;
+            var at = new Vector3(d.x * radius, -7f, d.y * radius);
+            var h = 19f + i % 4 * 4f;
+            SkylineTower(city, "Castle ward " + i.ToString("00"), at, angle + 180f, 10f, h, i % 3 == 0);
+        }
+
+        // The distant royal city rises above the clerestory; no large planes cover the sky.
+        for (var i = 0; i < 9; i++)
+        {
+            var angle = -122f + i * 30.5f;
+            var d = Az(angle);
+            var radius = outerR + 66f + i % 2 * 8f;
+            SkylineTower(city, "Distant keep " + i.ToString("00"),
+                new Vector3(d.x * radius, -11f, d.y * radius), angle + 180f,
+                i == 4 ? 17f : 11f, i == 4 ? 85f : 57f + i % 3 * 6f, i % 2 == 0);
+        }
+        // Distant city geometry should not spend shadow-map budget outside the arena.
+        foreach (var renderer in city.GetComponentsInChildren<Renderer>(true))
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+    }
+
+    private static void SkylineTower(Transform parent, string name, Vector3 at, float yaw, float width, float height, bool broken)
+    {
+        var tower = Group(parent, name);
+        tower.localPosition = at;
+        tower.localRotation = Quaternion.Euler(0f, yaw, 0f);
+        // Four real facade modules form a tower, instead of stretching a thin wall into a box.
+        for (var side = 0; side < 4; side++)
+        {
+            var d = Az(side * 90f);
+            var face = new Vector3(d.x, 0f, d.y) * width * 0.5f;
+            Box(tower, side == 1 && broken ? "SM_Bld_Wall_Ruin_05" : "SM_Bld_Wall_Window_Tall_Double_01",
+                face, new Vector3(width, height, 1.5f), side * 90f, Align.Bottom, true);
+        }
+        Box(tower, broken ? "SM_Bld_Roof_Ruin_Straight_03" : "SM_Bld_Base_Roof_Half_01",
+            Vector3.up * (height - 0.15f), new Vector3(width + 1.2f, width * 0.7f, width + 1.2f), 0f, Align.Bottom, false);
+        if (!broken)
+            Box(tower, "SM_Bld_Topper_03", Vector3.up * (height + width * 0.7f - 0.2f),
+                new Vector3(1.2f, 3f, 1.2f), 0f, Align.Bottom, false);
     }
 
     private static void DressSconces(Transform root)
@@ -507,7 +654,7 @@ internal static class ProjectRestartWardenDress
     private static string Resolve(string name)
     {
         if (paths.TryGetValue(name, out var p)) return p;
-        p = AssetDatabase.FindAssets(name + " t:Prefab", new[] { Kit }).Select(AssetDatabase.GUIDToAssetPath)
+        p = AssetDatabase.FindAssets(name + " t:Prefab", new[] { CathedralKit, Kit }).Select(AssetDatabase.GUIDToAssetPath)
             .FirstOrDefault(x => System.IO.Path.GetFileNameWithoutExtension(x) == name);
         paths[name] = p;
         return p;

@@ -76,7 +76,7 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
         public float lateTrack = -1f;              // deg/s he still turns once the cut is live (<0 = phase default)
         public float delayChance;                  // chance this cut gets a held, delayed release
         public string tag = "";                    // recency family (strings share one)
-        public bool gapCloser, antiAir, turner, special, utility;
+        public bool gapCloser, antiAir, turner, special, utility, rangedPressure;
         public float holdAtBase = -1f;
         public int played;                         // the state actually playing (fallbacks included)
         public int requiresState;                  // scripted read that only makes sense with this state present
@@ -332,6 +332,7 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
     private float sun0 = -1f;
 
     private CoreSanctum Sanctum => sanctum != null ? sanctum : (sanctum = CoreSanctum.Active);
+    private float ArenaMargin => cc != null ? Mathf.Max(1.2f, cc.radius * Mathf.Max(Mathf.Abs(transform.lossyScale.x), Mathf.Abs(transform.lossyScale.z)) + 0.25f) : 1.2f;
     private float BodyHeight => cc != null ? cc.height : 2.4f;
     private Vector3 Chest => body != null ? body.ChestPosition : transform.position + Vector3.up * 1.4f;
     private Vector3 ArenaCenter => Sanctum != null ? Sanctum.Center : home;
@@ -370,9 +371,11 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
 
     private void OnDisable()
     {
+        BossCinematics.Cancel(transform);
         all.Remove(this);
         if (corePrompt) { corePrompt = false; GameHud.HidePrompt(); }
-        if (tetherLine != null) tetherLine.enabled = tetherInk.enabled = false;
+        if (tetherLine != null) tetherLine.enabled = false;
+        if (tetherInk != null) tetherInk.enabled = false;
     }
 
     private void Awake()
@@ -423,6 +426,7 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
         blade.FloorY = floorY;
         // The child Animator is initialised by now (Awake order across objects isn't guaranteed).
         InitMelee();
+        PrepareAldrenCourt();
     }
 
     private void OnDestroy()
@@ -453,24 +457,24 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
         sweep = new Move { name = "CrimsonSweep", seq = CrimsonSweep, cooldown = 14f, pickMin = 0f, pickMax = 6f, weight = 1f, special = true };
         spear = new Move { name = "KingsSpear", seq = KingsSpear, cooldown = 13f, pickMin = 4f, pickMax = 15f, weight = 1.1f, special = true, gapCloser = true };
         executioner = new Move { name = "Executioner", seq = ExecutionersDelay, cooldown = 16f, pickMin = 0f, pickMax = 5.2f, weight = 0.9f, special = true };
-        crown = new Move { name = "Crown", seq = CrownOfBlades, cooldown = 26f, pickMin = 3f, pickMax = 22f, weight = 1f, special = true };
+        crown = new Move { name = "Crown", seq = CrownOfBlades, cooldown = 26f, pickMin = 3f, pickMax = 22f, weight = 1f, special = true, rangedPressure = true };
         step = new Move { name = "ShatteredStep", seq = ShatteredStep, cooldown = 11f, pickMin = 5f, pickMax = 20f, weight = 1f, special = true, gapCloser = true };
         cyclone = new Move { name = "Cyclone", seq = CrimsonCyclone, cooldown = 18f, pickMin = 0f, pickMax = 7f, weight = 0.9f, special = true, turner = true };
-        wheel = new Move { name = "ReapersWheel", seq = ReapersWheel, cooldown = 24f, pickMin = 6f, pickMax = 24f, weight = 0.8f, special = true };
-        impaler = new Move { name = "Impaler", seq = ImpalersRing, cooldown = 24f, pickMin = 3f, pickMax = 20f, weight = 0.8f, special = true };
+        wheel = new Move { name = "ReapersWheel", seq = ReapersWheel, cooldown = 24f, pickMin = 6f, pickMax = 24f, weight = 0.8f, special = true, rangedPressure = true };
+        impaler = new Move { name = "Impaler", seq = ImpalersRing, cooldown = 24f, pickMin = 3f, pickMax = 20f, weight = 1.05f, special = true, rangedPressure = true };
 
         twin = new Move { name = "TwinRupture", seq = TwinRupture, cooldown = 15f, pickMin = 0f, pickMax = 7f, weight = 1f, special = true, turner = true };
         flood = new Move { name = "CrimsonFlood", seq = CrimsonFlood, cooldown = 34f, pickMin = 0f, pickMax = 30f, weight = 0.9f, needsSanctum = true, special = true };
         ruinous = new Move { name = "RuinousSweep", seq = RuinousSweep, cooldown = 26f, pickMin = 0f, pickMax = 12f, weight = 0.8f, needsSanctum = true, special = true };
         kingsFall = new Move { name = "KingsFall", seq = KingsFall, cooldown = 20f, pickMin = 6f, pickMax = 28f, weight = 1.1f, special = true, gapCloser = true };
-        splitter = new Move { name = "Worldsplitter", seq = Worldsplitter, cooldown = 18f, pickMin = 3f, pickMax = 22f, weight = 1f, special = true };
+        splitter = new Move { name = "Worldsplitter", seq = Worldsplitter, cooldown = 18f, pickMin = 3f, pickMax = 22f, weight = 1.15f, special = true, rangedPressure = true };
         grave = new Move { name = "GraveOfKings", seq = GraveOfKings, cooldown = 30f, pickMin = 0f, pickMax = 22f, weight = 0.7f, special = true };
         guillotine = new Move { name = "Guillotine", seq = CrimsonGuillotine, cooldown = 20f, pickMin = 4f, pickMax = 14f, weight = 1f, special = true, gapCloser = true };
-        armory = new Move { name = "Armory", seq = ArmoryOfTheFallen, cooldown = 26f, pickMin = 4f, pickMax = 24f, weight = 0.85f, special = true };
+        armory = new Move { name = "Armory", seq = ArmoryOfTheFallen, cooldown = 26f, pickMin = 4f, pickMax = 24f, weight = 0.85f, special = true, rangedPressure = true };
 
         BuildMelee(out var p1, out var p2, out var p3);
         var p2Special = new[] { sweep, spear, executioner, cyclone, crown, wheel, impaler, step };
-        var p3Special = new[] { twin, flood, ruinous, kingsFall, splitter, guillotine, armory, grave };
+        var p3Special = new[] { twin, flood, ruinous, kingsFall, splitter, guillotine, armory, grave, impaler };
         p1Moves = p1.ToArray();
         p2Moves = Concat(p2, p2Special);
         p3Moves = Concat(p3, p3Special);
@@ -506,7 +510,8 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
         WardenAudio.Bed(true);
         ResetMelee();
         // His first act is to draw the blade — the fight's "this is the weapon" beat.
-        StartSequence(DrawIntro());
+        displayName = "KING ALDREN — THE LAST WARDEN";
+        StartSequence(AldrenIntro());
     }
 
     /// <summary>Souls reset: back to spawn, full HP, dormant, arena whole again.</summary>
@@ -542,6 +547,12 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
         SyncSword();
         pose?.Kill();
         Sanctum?.ResetArena();
+        relicArmour?.ResetVisuals();
+        royalGate?.ResetCourt();
+        transform.SetPositionAndRotation(home, Quaternion.LookRotation(CourtForward));
+        body.SetCore(WardenBody.CoreMode.Glimmer);
+        body.NarrativeEmission(0.12f);
+        body.PlantOpeningSword(FloorPoint(home + CourtRight * 1.2f));
         if (bossAnimator != null) { AnimSpeed(1f); bossAnimator.Rebind(); }
         restartState = verifyState = 0;
         GameHud.BossClear();
@@ -652,10 +663,13 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
         WardenFx.Chips(chest, 14, 3.4f, Vector3.zero, 0.55f, WardenFx.Crimson, 1.3f);
         blade.Swinging = false;
         blade.Heat = 0f;
+        if (signatureSword != null) signatureSword.Dissolve(0.35f);
+        signatureSword = null;
+        riftRainRunning = false;
+        cam?.ClearSkyAttack();
         if (blade.HasBlade) WardenFx.Chips(blade.Tip, 6, 1.4f, Vector3.down * 0.6f, 0.45f, WardenFx.CrimsonDeep, 1f);
         body.Beat(1.3f);
         WardenAudio.Play("shatter", chest, 0.8f, 0.8f);
-        WardenFx.HitStop(0.06f);
     }
 
     // ================================================================== tick
@@ -681,7 +695,8 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
         var toPlayer = player.position - transform.position;
         toPlayer.y = 0f;
         var dist = toPlayer.magnitude;
-        if (dist > leashRange && mode != Mode.Sequence) { Respawn(); return; }
+        var outsideEncounter = Sanctum != null ? !Sanctum.ContainsEncounter(player.position) : dist > leashRange;
+        if (outsideEncounter && mode != Mode.Sequence) { Respawn(); return; }
 
         if (phase == 1 && !inTransition)
         {
@@ -689,6 +704,7 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
             var k = 1f - Mathf.Clamp01(health.Current / Mathf.Max(1f, health.Max * phaseAt));
             Sanctum?.Instability(0.25f + 0.75f * k);
             body.SetOrbit(0.2f + 0.8f * k);
+            relicArmour?.Cracks(0.4f + k * 0.6f);
         }
 
         // Set pieces interrupt whatever is running (never mid-transition).
@@ -756,10 +772,10 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
     private void LateUpdate()
     {
         DrawTether();
-        // The Core-driven body never walks off the surviving platform.
-        if (phase == 2 && Sanctum != null && cc != null && cc.enabled && !levitating)
+        // Authored root motion also respects the intact floor / surviving platform.
+        if (mode != Mode.Dormant && !defeated && Sanctum != null && cc != null && cc.enabled && !levitating)
         {
-            var clamped = Sanctum.ClampToPlatform(transform.position, 0.9f);
+            var clamped = Sanctum.ClampToPlatform(transform.position, ArenaMargin);
             var push = clamped - transform.position;
             push.y = 0f;
             if (push.sqrMagnitude > 1e-6f) cc.Move(push);
@@ -768,34 +784,10 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
 
     private void EnterRoar()
     {
-        roared = true;
-        phase = 1;
-        mode = Mode.Roar;
-        modeT = 0f;
-        current = null;
-        Play(RoarId, 0.2f);
-        body.SetCore(WardenBody.CoreMode.Glimmer);
-        body.Beat(1f);
-        WardenFx.Shake(0.4f);
-        WardenAudio.Play("thump", Chest, 0.8f, 1f);
-        // The phase reads in the player's language, no banner: a giant Core sigil stamped
-        // under him, a white facet ring snapping open, the crimson ground ring, chips, an
-        // impact star at the chest — and his blade flaring.
-        var floor = FloorPoint(transform.position) + Vector3.up * 0.04f;
-        WardenFx.Stamp(floor, Vector3.up, 2.6f, WardenFx.Crimson, 1.6f);
-        WardenFx.Pulse(floor, Vector3.up, 0.3f, 2.1f, 0.26f, Color.white, 1.4f);
-        WardenFx.Ring(floor + Vector3.up * 0.01f, Vector3.up, 0.5f, 11f, 0.6f, WardenFx.Crimson, 0.14f, 24, 0.15f);
-        WardenFx.Chips(floor, 18, 4f, Vector3.up * 0.3f, 0.5f, WardenFx.Crimson, 1.3f);
-        WardenFx.Dust(floor, 10, 2.2f, 1.2f);
-        WardenFx.Star(Chest, WardenFx.Crimson, Vector3.up, 2.2f, 1.8f);
-        blade.Heat = 1f;
-        blade.Glint(1.3f);
-        // The room answers first: every pillar cracks, the stones start to lift.
-        Sanctum?.CrackPillars();
-        Sanctum?.Instability(0.3f);
-        cam?.Frame(4f, 0.12f, 0.3f, 1.6f);
+        roared = true; phase = 1;
+        StartSequence(AldrenPhaseTwo());
         // The new reads open gradually, never all at once.
-        var now = Time.time;
+        var now = Time.time + 4f;
         spear.nextAllowed = now + 3f;
         sweep.nextAllowed = now + 4f;
         cyclone.nextAllowed = now + 5f;
@@ -841,7 +833,16 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
            && (m.requiresState == 0 || (bossAnimator != null && bossAnimator.HasState(0, m.requiresState)))
            && (m.seq != null || ResolvedState(m.id) != 0);
 
-    private static float PickReach(Move m) => m.pickMax > 0f ? m.pickMax : m.range;
+    private float PickReach(Move m)
+    {
+        var reach = m.pickMax > 0f ? m.pickMax : m.range;
+        // Arena tools remain available across the room. Melee strings, short warps
+        // and local sweeps keep the user's tuned distance bands.
+        if (Sanctum != null && (m == crown || m == spear || m == wheel || m == impaler || m == flood
+            || m == splitter || m == guillotine || m == armory || m == grave || m.tag == "volley"))
+            return Mathf.Max(reach, Sanctum.CombatRadius * 2f);
+        return reach;
+    }
 
     private static int Key(Move m) => m.seq != null ? m.seq.Method.Name.GetHashCode() : m.id;
 
@@ -1064,7 +1065,6 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
         WardenFx.Star(at, WardenFx.Crimson, swing, heavy ? 2f : 1.4f);
         HitFx.Spawn(at, swing, heavy ? 1.6f : 1f, WardenFx.Crimson);
         if (heavy) WardenFx.Peak(at, 0.45f);
-        WardenFx.HitStop(heavy ? 0.08f : 0.045f);
         WardenFx.Shake(heavy ? 0.3f : 0.16f);
         WardenAudio.Play("metal", at, heavy ? 0.9f : 0.6f, Random.Range(0.9f, 1.05f));
         if (heavy) WardenAudio.Play("sub", at, 0.9f, 1f);
@@ -1108,13 +1108,19 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
     /// <summary>Clears every flag a sequence may have left set.</summary>
     private void EndSequenceState()
     {
+        BossCinematics.Cancel(transform);
+        cam?.ClearSkyAttack();
+        if (signatureSword != null) signatureSword.Dissolve(0.25f);
+        signatureSword = null;
+        riftRainRunning = false;
+        pose?.LookAt(Vector3.zero, 0f);
         if (levitating) EndLevitate();
         IgnorePlayer(false);
         seqRootMotion = seqMotion = false;
         inTransition = false;
         if (bossAnimator != null)
         {
-            AnimSpeed(1f);
+            AnimSpeed(defeated ? 0f : 1f);
             bossAnimator.transform.localRotation = Quaternion.identity;
         }
         if (!finaleDone || defeated) health.Invulnerable = false;
@@ -1124,7 +1130,9 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
         body.ClearCountdown();
         blade.Swinging = false;
         blade.Heat = 0f;
-        pose?.Clear(0.2f);
+        if (defeated) pose?.Set(WardenPose.Kind.Kneel, 0.04f);
+        else pose?.Clear(0.2f);
+        if (grounding != null) grounding.enabled = !defeated;
         foreach (var src in seqLoops) WardenAudio.StopLoop(src);
         seqLoops.Clear();
         // The Core leap prompt belongs to the finale sequence — never outlives it.
@@ -1256,7 +1264,7 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
     private IEnumerator Wait(float seconds, float trackDeg = 0f)
     {
         var t = 0f;
-        while (t < seconds)
+        while (t < seconds && !BossCinematics.Skipping)
         {
             t += Time.deltaTime;
             if (trackDeg > 0f) Face(ToPlayerFlat, Time.deltaTime, trackDeg);
@@ -1290,6 +1298,7 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
     private void MoveFlat(Vector3 delta)
     {
         delta.y = 0f;
+        if (!levitating && Sanctum != null) delta = Sanctum.ClampToPlatform(transform.position + delta, ArenaMargin) - transform.position;
         if (cc != null && cc.enabled) cc.Move(delta);
         else transform.position += delta;
     }
@@ -1300,7 +1309,7 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
         var from = transform.position.y;
         var to = floorY + height;
         var t = 0f;
-        while (t < seconds)
+        while (t < seconds && !BossCinematics.Skipping)
         {
             t += Time.deltaTime;
             var k = Mathf.Clamp01(t / seconds);
@@ -1350,7 +1359,7 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
     {
         var from = bodySize;
         var t = 0f;
-        while (t < seconds)
+        while (t < seconds && !BossCinematics.Skipping)
         {
             t += Time.deltaTime;
             var e = Mathf.SmoothStep(0f, 1f, t / seconds);
@@ -1404,7 +1413,7 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
         SetVisible(false);
         SetTangible(false);
         yield return Wait(0.3f);
-        if (Sanctum != null) pos = Sanctum.ClampToPlatform(pos, 1.2f);
+        if (Sanctum != null) pos = Sanctum.ClampToPlatform(pos, ArenaMargin);
         transform.SetPositionAndRotation(FloorPoint(pos), Quaternion.LookRotation(FlatDir(face), Vector3.up));
         WardenFx.Converge(Chest, 22, 1.3f, 0.16f, WardenFx.Crimson);
         yield return Wait(0.16f);
@@ -1583,15 +1592,18 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
     {
         var id = Play(KingsSpearId, 0.15f, 0.75f);
         pose?.Set(WardenPose.Kind.Thrust, 0.3f);
-        var mark = WardenMark.Line(transform.position, transform.position + FlatDir(transform.forward) * 15f, 0.38f, WardenFx.Crimson, 0.05f, 0.14f);
+        var laneStart = FloorPoint(transform.position) + FlatDir(transform.forward) * 0.8f;
+        var laneLength = Sanctum != null ? CrackLength(laneStart, transform.forward) : 18f;
+        var mark = WardenMark.Line(laneStart, laneStart + FlatDir(transform.forward) * laneLength, 0.7f, WardenFx.Crimson, 0.05f, 0.14f);
         var t = 0f;
         while (t < 1.2f && (StateTime(id) < 0.3f || t < 0.5f))
         {
             t += Time.deltaTime;
             if (StateTime(id) >= 0.26f) AnimSpeed(0.04f);
             Face(ToPlayerFlat, Time.deltaTime, 200f);
-            var o = FloorPoint(transform.position);
-            mark.SetLine(o, o + FlatDir(transform.forward) * 15f, 0.38f);
+            laneStart = FloorPoint(transform.position) + FlatDir(transform.forward) * 0.8f;
+            laneLength = Sanctum != null ? CrackLength(laneStart, transform.forward) : 18f;
+            mark.SetLine(laneStart, laneStart + FlatDir(transform.forward) * laneLength, 0.7f);
             mark.SetPulse(t / 1.2f);
             blade.Heat = t / 1.2f;
             yield return null;
@@ -1607,7 +1619,7 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
         mark.Release(0.25f);
         var origin = FloorPoint(transform.position);
         var dir = FlatDir(transform.forward);
-        BladeWave.Spawn(origin + dir * 0.8f, dir, 18f, 26f, 0.7f, 2.2f, 20f);
+        BladeWave.Spawn(laneStart, dir, laneLength, 26f, 0.7f, 2.2f, 20f);
         WardenAudio.Play("slash", transform.position, 1f, 1.2f);
         seqRootMotion = true;
         yield return Swing(id, StateTime(id) + 0.02f, 0.68f, 26f, 0.6f, 1.2f, timeout: 1.5f);
@@ -1668,7 +1680,7 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
         var ang = Random.value < 0.5f ? -flankAngle : flankAngle;
         var away = Quaternion.AngleAxis(ang, Vector3.up) * -FlatDir(player.forward);
         var start = target + away * (teleportRange + 3.5f);
-        if (Sanctum != null) start = Sanctum.ClampToPlatform(start, 1.2f);
+        if (Sanctum != null) start = Sanctum.ClampToPlatform(start, ArenaMargin);
 
         WardenFx.Shards(Chest, 16, 4.5f, WardenFx.Crimson, false, 1.3f, 0.6f, null, 0.7f);
         WardenAudio.Play("shatter", Chest, 0.7f, 1.2f);
@@ -1722,6 +1734,7 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
     /// small — only the last giant blade gets the full impact, after the silence.</summary>
     private IEnumerator ThousandBladeJudgment()
     {
+        rainPattern = 0;
         judgmentDone = true;
         var centre = ArenaCenter;
         if (Vector3.ProjectOnPlane(transform.position - centre, Vector3.up).magnitude > 2f)
@@ -1742,7 +1755,7 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
         for (var i = 0; i < 24; i++)
         {
             var a = i * Mathf.PI * 2f / 24f;
-            var r = 3f + (i % 3) * 3.5f;
+            var r = (3f + (i % 3) * 3.5f) * (Sanctum != null ? Sanctum.EncounterScale : 1f);
             var p = centre + new Vector3(Mathf.Cos(a) * r, 11f + (i % 4) * 0.8f, Mathf.Sin(a) * r);
             var kind = WardenArsenal.Mixed(i);
             halo.Add(SpectralBlade.Spawn(kind, -1, WardenArsenal.NaturalLength(kind, 0.75f), p,
@@ -1762,15 +1775,20 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
             {
                 next = rain + 0.15f;
                 Vector3 g;
-                if (Random.value < 0.35f)
+                if ((n % 3) != 2)
                 {
-                    var lead = playerLoco != null ? Vector3.ProjectOnPlane(playerLoco.ActualPlanarVelocity, Vector3.up) * 0.4f : Vector3.zero;
-                    var r2 = Random.insideUnitCircle * 1.3f;
+                    // Include both the sky formation and visible warning in the
+                    // arrival prediction. A steady walk must not outpace every drop.
+                    var lead = playerLoco != null ? Vector3.ProjectOnPlane(playerLoco.ActualPlanarVelocity, Vector3.up) * (RainStrike.SmallFormLead + 0.75f) : Vector3.zero;
+                    var r2 = Random.insideUnitCircle * 0.35f;
                     g = WardenHazard.Feet + lead + new Vector3(r2.x, 0f, r2.y);
+                    if (Sanctum != null) g = Sanctum.ClampToPlatform(g, 1.4f);
                 }
                 else g = Sanctum != null ? Sanctum.RandomFloorPoint() : centre + Random.insideUnitSphere * 10f;
                 if (WardenHazard.FloorAt(g + Vector3.up * 2f, 6f, out var floor))
-                    RainStrike.Spawn(floor, 0.75f, 1.25f, 14f, 1f, transform, false, WardenArsenal.Mixed(n++));
+                    RainStrike.Spawn(floor, 0.75f, 1.25f, 14f, 1f, transform, false, HeavySummonKind, 2.8f);
+                n++;
+                FillRainCoverage(g, 0.75f);
             }
             yield return null;
         }
@@ -1781,7 +1799,7 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
         WardenAudio.Play("hum", giantAt, 1f, 0.9f);
         WardenAudio.Play("armour", Chest, 0.6f, 0.8f);
         // The last blade is his own, colossal.
-        RainStrike.Spawn(giantAt, 1.5f, 4.2f, 42f, 4f, transform, big: true, kind: WardenArsenal.HasPrefab(ArsenalKind.Own) ? ArsenalKind.Own : ArsenalKind.Greatsword);
+        RainStrike.Spawn(giantAt, 1.5f, 4.2f, 42f, 4f, transform, big: true, kind: HeavySummonKind, weaponLength: 8f);
         var w = 0f;
         while (w < 2.4f) { w += Time.deltaTime; SpinHalo(halo, centre); yield return null; }
         WardenAudio.Unduck();
@@ -1810,91 +1828,44 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
         }
     }
 
+    private int rainPattern;
+    private ArsenalKind HeavySummonKind => WardenArsenal.HasPrefab(ArsenalKind.Own) ? ArsenalKind.Own : ArsenalKind.Greatsword;
+
+    private void FillRainCoverage(Vector3 primary, float warning)
+    {
+        if (Sanctum == null) return;
+        // Stagger escape-lane pressure with distant coverage. Warning circles stay
+        // locked; secondary drops cannot stack on active warnings or fill every gap.
+        var count = Mathf.Clamp(Mathf.CeilToInt(Sanctum.EncounterScale), 1, 3);
+        var velocity = playerLoco != null ? Vector3.ProjectOnPlane(playerLoco.ActualPlanarVelocity, Vector3.up) : Vector3.zero;
+        var forward = velocity.sqrMagnitude > 0.2f ? velocity.normalized : FlatDir(transform.forward);
+        var side = Vector3.Cross(Vector3.up, forward);
+        rainPattern++;
+        var previous = primary;
+        for (var i = 0; i < count; i++)
+        {
+            for (var tries = 0; tries < 12; tries++)
+            {
+                var candidate = tries == 0 && i < 2
+                    ? primary + side * (i == 0 ? -1f : 1f) * (4f + (rainPattern % 3) * 1.2f) + forward * 2f
+                    : Sanctum.RandomFloorPoint();
+                if (Vector3.ProjectOnPlane(candidate - primary, Vector3.up).sqrMagnitude < 16f
+                    || Vector3.ProjectOnPlane(candidate - previous, Vector3.up).sqrMagnitude < 16f
+                    || RainStrike.Crowded(candidate, 3.5f)) continue;
+                if (!WardenHazard.FloorAt(candidate + Vector3.up * 2f, 6f, out var floor)) continue;
+                RainStrike.Spawn(floor, warning, 1.25f, 14f, 1f, transform, false, HeavySummonKind, 2.8f);
+                previous = floor;
+                break;
+            }
+        }
+    }
+
     // ================================================================== Phase 2 → 3
 
     /// <summary>He collapses; silence; the sword breaks and its fragments float UP;
     /// the chest splits; THUMP · THUMP · THUMP; the greatsword rises out of the
     /// floor; he rips it free and the sanctum tears apart.</summary>
-    private IEnumerator PhaseThreeTransition()
-    {
-        inTransition = true;
-        health.Invulnerable = true;
-        GameHud.BossClear();
-        Mood(0f);
-        Sanctum?.Instability(0f);
-        body.SetOrbit(0f);
-        var feet = FloorPoint(transform.position);
-        var fwd = FlatDir(transform.forward);
-        PlayTransitionShot();
-
-        Play(CollapseId, 0.15f, 1f);
-        body.BreakP2Sword();
-        SyncSword();
-        pose?.Kill();
-        WardenAudio.Bed(false);                                  // the room goes silent
-        WardenFx.Dust(feet, 4, 1.4f, 1.1f);
-        WardenAudio.Play("thud", feet, 0.8f, 0.7f);
-        yield return Wait(1.3f);                                  // silence
-
-        Play(StandStruggleId, 0.3f, 0.55f);
-        yield return Wait(0.5f);
-        body.SplitChest();
-        yield return Wait(0.6f);
-
-        for (var n = 1; n <= 3; n++)
-        {
-            body.Beat(1.3f);
-            WardenAudio.Play("thump", Chest, 1f, 1f - n * 0.05f);
-            Sanctum?.Thump(n, feet);
-            Sanctum?.Pulse(1f);
-            WardenFx.Shake(0.08f * n);
-            PostPulse.Pulse(0.4f * n, 0.4f);
-            if (n == 3) body.RiseGreatsword(feet + fwd * 1.4f, 1.0f);
-            yield return Wait(0.9f);
-        }
-
-        Play(GreatswordPullId, 0.2f, 1f);
-        yield return Wait(0.55f);
-        body.GrabGreatsword();
-        SyncSword();
-        blade.Glint(1.8f);
-        // The pull tears the arena apart.
-        Sanctum?.Shatter(feet);
-        WardenFx.Impact(feet + fwd * 1.2f, 2.6f, 0.7f, 0.1f, 16, 2f, 2f);
-        WardenAudio.Play("boom", feet, 1f, 0.7f);
-        WardenAudio.Play("sub", feet, 1f, 0.9f);
-        WardenAudio.Bed(true, 0.38f);
-        PostPulse.AberrationPulse(0.5f, 0.2f);
-        StartCoroutine(GrowTo(1.15f, 1.4f));
-        phase = 2;
-        poise = corePoiseMax;
-        yield return Wait(2.2f);
-
-        GameHud.Boss(health, displayName, finaleAt);
-        health.Invulnerable = false;
-        inTransition = false;
-        var now = Time.time;
-        twin.nextAllowed = now + 3f;
-        flood.nextAllowed = now + 6f;
-        splitter.nextAllowed = now + 9f;
-        kingsFall.nextAllowed = now + 13f;
-        guillotine.nextAllowed = now + 11f;
-        ruinous.nextAllowed = now + 16f;
-        armory.nextAllowed = now + 18f;
-        grave.nextAllowed = now + 22f;
-    }
-
-    private void PlayTransitionShot()
-    {
-        BossCinematics.Play(transform, 1f, new[]
-        {
-            new BossCinematics.Key(0f,   new Vector3(2.2f, 1.0f, 4.2f),  new Vector3(0f, 0.9f, 0f), 46f),
-            new BossCinematics.Key(2.4f, new Vector3(1.2f, 1.5f, 3.0f),  new Vector3(0f, 1.3f, 0f), 38f),
-            new BossCinematics.Key(4.6f, new Vector3(-3.5f, 2.6f, 6.5f), new Vector3(0f, 1.2f, 1.5f), 50f),
-            new BossCinematics.Key(6.2f, new Vector3(-6.5f, 5.5f, 10f),  new Vector3(0f, 1.0f, 0f), 60f),
-            new BossCinematics.Key(8.4f, new Vector3(-5.5f, 4.0f, 9f),   new Vector3(0f, 1.6f, 0f), 52f),
-        }, null, blendIn: 0.5f, blendOut: 1.0f);
-    }
+    private IEnumerator PhaseThreeTransition() => AldrenPhaseThree();
 
     // ================================================================== Phase 3 — "the Core has taken control"
 
@@ -1927,7 +1898,7 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
         MeleeHit(2.6f, 360f, 30f, 2.5f, impact);
         Sanctum?.StrikeRadius(impact, 3f, 0.8f);
         inner.Release(0.1f);
-        GroundWave.Spawn(c, transform.forward, 360f, OuterReach, 9f, 0.9f, 22f);
+        GroundWave.Spawn(c, transform.forward, 360f, WaveReach(c), 9f, 0.9f, 22f);
         WardenAudio.Play("pulse", c, 1f, 1f);
         AnimSpeed(0.05f);
         var beat = 0f;
@@ -1935,14 +1906,21 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
         body.Charge(0f);
         body.Beat(1f);
         outer.Release(0.1f);
-        GroundWave.Spawn(c, transform.forward, 360f, OuterReach, 9f, 0.9f, 22f);
+        GroundWave.Spawn(c, transform.forward, 360f, WaveReach(c), 9f, 0.9f, 22f);
         WardenAudio.Play("pulse", c, 1f, 0.82f);
         pose?.Clear(0.35f);
         AnimSpeed(0.85f);
         yield return Until(id, 0.95f, 1.2f);
     }
 
-    private float OuterReach => (Sanctum != null ? Sanctum.OuterRadius : 14f) + 1.5f;
+    private float WaveReach(Vector3 origin) => Sanctum != null ? Sanctum.WaveReach(origin) : 15.5f;
+
+    private float ProjectileReach(Vector3 origin, Vector3 dir, float fallback)
+    {
+        if (Sanctum == null) return fallback;
+        var planar = Vector3.ProjectOnPlane(dir, Vector3.up).magnitude;
+        return planar < 0.05f ? fallback : Mathf.Max(fallback, (Sanctum.RayDistanceToEdge(origin, dir, false) + 2f) / planar);
+    }
 
     /// <summary>The signature: sword stabbed in, he crouches over it, Core showing;
     /// red cracks spread over the whole floor while the walls flare purple; the
@@ -1950,6 +1928,7 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
     /// dragging the greatsword out of the stone afterwards: punish.</summary>
     private IEnumerator CrimsonFlood()
     {
+        Sanctum?.ChargeWalls(1f);
         var id = Play(CorePlantId, 0.2f, 0.8f);
         yield return Until(id, 0.42f, 1.6f, 120f);
         var swordAt = FrontPoint(1.4f);
@@ -2029,7 +2008,7 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
         WardenAudio.Play("boom", c, 0.7f, 1.2f);
         WardenFx.Shake(0.22f);
         MeleeHit(5f, 240f, 34f, 2.4f);
-        GroundWave.Spawn(c, transform.forward, 360f, OuterReach, 12f, 2.4f, 30f, true, 1.2f, 0.8f);
+        GroundWave.Spawn(c, transform.forward, 360f, WaveReach(c), 12f, 2.4f, 30f, true, 1.2f, 0.8f);
         // The radial cut above is the damage; the blade's own pass (its trail, the chips off
         // its tip, the sigil where it bites the stone) carves the room.
         yield return Swing(id, StateTime(id) + 0.01f, 0.52f, 0f, 0.75f, 2.2f, timeout: 1f, edge: true);
@@ -2114,12 +2093,12 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
         Sanctum?.StrikeRadius(land, inner + 1.5f, 1.6f);
         MeleeHit(inner, 360f, 40f, 3f, land);
         yield return Wait(0.5f);
-        GroundWave.Spawn(land, transform.forward, 360f, OuterReach, 10f, 0.9f, 22f);
+        GroundWave.Spawn(land, transform.forward, 360f, WaveReach(land), 10f, 0.9f, 22f);
         WardenAudio.Play("pulse", land, 1f, 1f);
         if (health.Current <= health.Max * 0.25f)
         {
             yield return Wait(1.0f);
-            GroundWave.Spawn(land, transform.forward, 360f, OuterReach, 10f, 0.9f, 22f);
+            GroundWave.Spawn(land, transform.forward, 360f, WaveReach(land), 10f, 0.9f, 22f);
             WardenAudio.Play("pulse", land, 1f, 0.82f);
         }
         Play(KingsFallLandId, 0.15f, 0.7f);
@@ -2131,39 +2110,69 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
     private Vector3 LandingTarget(Vector3 floor)
     {
         if (Sanctum == null) return floor;
-        var clamped = Sanctum.ClampToPlatform(floor, 1.2f);
+        var clamped = Sanctum.ClampToPlatform(floor, ArenaMargin);
         return (clamped - floor).sqrMagnitude > 0.01f ? FloorPoint(clamped) : floor;
     }
 
     /// <summary>The move to fear: the greatsword straight overhead (the Overhead
     /// silhouette) while red light climbs it segment by segment — handle, guard,
     /// lower, middle, tip — and the room goes silent but for the hum and his armour.
-    /// Tip lit = swing. The slam is only the first hit: a thin crack shoots across
-    /// the arena (splitting any pillar in its path), sits 0.6s, then erupts along its
-    /// whole length. Side-step the line. A miss wedges the blade: pull-out punish.</summary>
-    private IEnumerator Worldsplitter() => WorldsplitterRoutine(0.32f, true);
+    /// Tip lit = swing. The centre third of the floor ruptures in both directions;
+    /// swords fall in the side banks. The band locks before the countdown, and a
+    /// crosswise escape corridor stays free of rain. The finale keeps its own cut.</summary>
+    private IEnumerator Worldsplitter() => WorldsplitterRoutine(0.32f, true, true);
 
-    private IEnumerator WorldsplitterRoutine(float segmentTime, bool track)
+    private SpectralBlade signatureSword;
+    private bool riftRainRunning;
+
+    private IEnumerator WorldsplitterRoutine(float segmentTime, bool track, bool arenaBreak = false)
     {
+        Vector3 cutAxis = transform.forward;
+        if (arenaBreak && Sanctum != null)
+        {
+            // Opposite the player's bank, facing through the heart of the court.
+            cutAxis = FlatDir(WardenHazard.Feet - Sanctum.Center);
+            var edge = Sanctum.Center - cutAxis * (Sanctum.CombatRadius - ArenaMargin - 0.5f);
+            cam?.FrameSkyAttack(transform, 5f);
+            yield return BlinkToAir(edge, cutAxis, 12f);
+        }
         var id = Play(WorldsplitterId, 0.2f, 1f);
-        yield return Until(id, 0.22f, 1.2f, 160f);
+        yield return Until(id, 0.22f, 1.2f, arenaBreak ? 0f : 160f);
         pose?.Set(WardenPose.Kind.Overhead, 0.3f);
-        yield return Until(id, 0.3f, 0.6f, 160f);
+        yield return Until(id, 0.3f, 0.6f, arenaBreak ? 0f : 160f);
         AnimSpeed(0.02f);
+        WorldRift rupture = null;
+        if (arenaBreak && Sanctum != null)
+        {
+            var axis = cutAxis;
+            var band = Sanctum.CentralThird(axis);
+            rupture = WorldRift.Prepare(band);
+            var escapeAlong = Mathf.Clamp(Vector3.Dot(WardenHazard.Feet - band.Center, band.Forward), -band.Radius + 3f, band.Radius - 3f);
+            riftRainRunning = true;
+            StartCoroutine(WorldsplitterRain(band, escapeAlong));
+            // A summoned extension follows the fitted sword; normal blade geometry,
+            // melee range and the boss's body never change.
+            signatureSword = SpectralBlade.Spawn(ArsenalKind.Greatsword, 0, 55f, blade.Base,
+                Quaternion.FromToRotation(Vector3.up, (blade.Tip - blade.Base).normalized), transform, 0.35f, false);
+            signatureSword.Follow(blade);
+            Face(axis, 1f, 360f);
+        }
         WardenAudio.Duck(segmentTime * 5f + 0.35f, 0.02f);
         WardenAudio.Play("hum", Chest, 0.9f, 1.6f / (segmentTime * 5f));
         WardenAudio.Play("armour", Chest, 0.55f, 0.8f);
-        cam?.Frame(4f, 0.15f, 0.9f, segmentTime * 5f + 1.6f, 0.5f, 0.9f);
+        cam?.Frame(arenaBreak ? 14f : 4f, arenaBreak ? 0.6f : 0.15f, arenaBreak ? 0f : 0.9f, segmentTime * 5f + 1.6f, 0.5f, 0.9f);
         for (var s = 1; s <= 5; s++)
         {
             body.Countdown(s);
             body.Charge(s / 5f);
             blade.Heat = s / 5f;
+            rupture?.SetCharge(s / 5f);
+            if (signatureSword != null) signatureSword.SetGlow(s / 5f);
             var t = 0f;
             while (t < segmentTime)
             {
                 t += Time.deltaTime;
-                if (track && s < 5) Face(ToPlayerFlat, Time.deltaTime, 120f);
+                if (track && rupture == null && s < 5) Face(ToPlayerFlat, Time.deltaTime, 120f);
                 yield return null;
             }
             if (s == 3) WardenAudio.Play("armour", Chest, 0.4f, 0.95f);
@@ -2182,32 +2191,71 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
         WardenFx.Impact(impact, 2.2f, 0.6f, 0.1f, 14, 1.6f, 1.2f);
         WardenAudio.Play("slam", impact, 1f, 0.7f);
         WardenAudio.Play("sub", impact, 1f, 0.85f);
-        var hit = MeleeHit(3.6f, 60f, 44f, 3f);
+        var hit = !arenaBreak && MeleeHit(3.6f, 60f, 44f, 3f);
         var dir = FlatDir(transform.forward);
         var length = CrackLength(impact, dir);
-        CrackEruption.Spawn(impact, dir, length, 0.6f, 1.1f, 36f);
-        Sanctum?.StrikeLine(impact, dir, length, 1.6f, 3f);
+        if (rupture != null)
+        {
+            rupture.Activate(36f, 0.6f);
+            var band = rupture.Band;
+            Sanctum.StrikeLine(band.Point(-band.Radius, 0f), band.Forward, band.Radius * 2f, band.HalfWidth, 3f);
+        }
+        else
+        {
+            CrackEruption.Spawn(impact, dir, length, 0.6f, 1.1f, 36f);
+            Sanctum?.StrikeLine(impact, dir, length, 1.6f, 3f);
+        }
+        if (signatureSword != null) signatureSword.Dissolve(0.4f);
+        signatureSword = null;
+        if (arenaBreak) cam?.ClearSkyAttack();
         blade.Swinging = false;
-        if (!hit)
+        if (!hit && !arenaBreak)
         {
             // Wedged in the stone: the eruption is the cover, the pull-out is the opening.
             yield return Stuck(1.6f, impact);
         }
         AnimSpeed(0.8f);
         yield return Until(id, 0.95f, 2f);
+        if (rupture != null)
+        {
+            while (riftRainRunning || (rupture != null && !rupture.DangerFinished)) yield return null;
+            yield return WorldsplitterPursuit();
+        }
+    }
+
+    private IEnumerator WorldsplitterRain(CoreSanctum.ArenaBand band, float escapeAlong)
+    {
+        const float warning = 0.75f, radius = 1.25f, cadence = 0.22f;
+        yield return Wait(0.55f);
+        var end = Time.time + 3.2f;
+        while (Time.time < end)
+        {
+            for (var sideBank = -1; sideBank <= 1; sideBank += 2)
+            {
+                for (var tries = 0; tries < 14; tries++)
+                {
+                    var along = Random.Range(-band.Radius + 2f, band.Radius - 2f);
+                    var across = sideBank * Random.Range(band.HalfWidth + radius + 0.65f, band.Radius - radius);
+                    var candidate = band.Point(along, across);
+                    if (Vector3.ProjectOnPlane(candidate - band.Center, Vector3.up).magnitude > band.Radius - radius
+                        || Mathf.Abs(along - escapeAlong) < 2.5f || RainStrike.Crowded(candidate, 3.5f)) continue;
+                    if (!WardenHazard.FloorAt(candidate + Vector3.up * 2f, 6f, out var floor)) continue;
+                    RainStrike.Spawn(floor, warning, radius, 14f, 1f, transform, false, HeavySummonKind, 3.4f);
+                    break;
+                }
+            }
+            yield return Wait(cadence);
+        }
+        // Wait for the last announced drop and its brief floor impact before the
+        // clean punish window; no new attack starts over these late swords.
+        yield return Wait(RainStrike.SmallFormLead + warning + 0.4f);
+        riftRainRunning = false;
     }
 
     /// <summary>Distance from <paramref name="from"/> along <paramref name="dir"/> to the arena's far edge.</summary>
     private float CrackLength(Vector3 from, Vector3 dir)
     {
-        if (Sanctum == null) return 24f;
-        var c = Sanctum.Center;
-        var r = Sanctum.Shattered ? Sanctum.PlatformRadius : Sanctum.OuterRadius;
-        var o = new Vector2(from.x - c.x, from.z - c.z);
-        var d = new Vector2(dir.x, dir.z).normalized;
-        var b = Vector2.Dot(o, d);
-        var disc = b * b - (o.sqrMagnitude - r * r);
-        return disc > 0f ? Mathf.Max(4f, -b + Mathf.Sqrt(disc)) : 8f;
+        return Sanctum != null ? Mathf.Max(0.5f, Sanctum.RayDistanceToEdge(from, dir)) : 24f;
     }
 
     /// <summary>The greatsword stays planted; he raises a hand; eight colossal blades
@@ -2224,7 +2272,7 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
         body.Charge(0.4f);
         cam?.Frame(4f, 0.2f, 0.8f, 6.5f, 0.6f, 1f);
         var centre = ArenaCenter;
-        var r = Mathf.Min(6.4f, (Sanctum != null ? Sanctum.PlatformRadius : 9f) - 2.6f);
+        var r = Sanctum != null ? Mathf.Min(6.4f * Sanctum.EncounterScale, Sanctum.CombatRadius - 3.6f) : 6.4f;
         var swords = new List<GraveBlade>();
         var playerAng = Mathf.Atan2(WardenHazard.Feet.z - centre.z, WardenHazard.Feet.x - centre.x);
         var startAng = playerAng + Mathf.PI;               // the far side lights first
@@ -2279,9 +2327,9 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
         StartCoroutine(MoodTo(1f, 2f));
         cam?.Frame(6f, 0.3f, 1.2f, 8f, 1.2f, 1.5f);
         pose?.Set(WardenPose.Kind.RaiseHand, 0.6f);
-        Sanctum?.Ascend(1f);
         body.SetCore(WardenBody.CoreMode.Exposed);
-        var lift = LiftTo(4.6f, 3.2f);
+        yield return AldrenDesperation();
+        var lift = LiftTo(4.6f, 0.2f);
         var beat = 0f;
         while (lift.MoveNext())
         {
@@ -2306,12 +2354,15 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
                       : Sanctum != null ? Sanctum.RandomFloorPoint() : floorCentre + new Vector3(jitter.x, 0f, jitter.y) * 6f;
                 if (WardenHazard.FloorAt(g + Vector3.up * 2f, 6f, out var floor))
                     RainStrike.Spawn(floor, 0.8f, 1.25f, 14f, 1f, transform, false, WardenArsenal.Mixed(Random.Range(0, 5)));
+                FillRainCoverage(g, 0.8f);
             }
             yield return null;
         }
         yield return Wait(0.8f);
 
         // Part 2 — ground rings (jump → delayed double jump).
+        // Announce the traversal route during the rings, before the larger floor floods.
+        Sanctum?.ChargeWalls(1f);
         var raise = Play(WorldsplitterId, 0.25f, 1f);
         pose?.Set(WardenPose.Kind.Overhead, 0.3f);
         yield return Until(raise, 0.3f, 1f);
@@ -2321,12 +2372,12 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
         t = 0f;
         while (t < 0.9f) { t += Time.deltaTime; r1.SetPulse(t / 0.9f); r2.SetPulse(t / 0.9f); Heartbeat(ref beat, 1f); yield return null; }
         r1.Release(0.1f);
-        GroundWave.Spawn(floorCentre, Vector3.forward, 360f, OuterReach, 9f, 0.9f, 22f);
+        GroundWave.Spawn(floorCentre, Vector3.forward, 360f, WaveReach(floorCentre), 9f, 0.9f, 22f);
         WardenAudio.Play("pulse", floorCentre, 1f, 0.9f);
         WardenFx.Shake(0.2f);
         yield return Wait(1.15f);
         r2.Release(0.1f);
-        GroundWave.Spawn(floorCentre, Vector3.forward, 360f, OuterReach, 9f, 0.9f, 22f);
+        GroundWave.Spawn(floorCentre, Vector3.forward, 360f, WaveReach(floorCentre), 9f, 0.9f, 22f);
         WardenAudio.Play("pulse", floorCentre, 1f, 0.75f);
         yield return Wait(1.8f);
 
@@ -2336,8 +2387,20 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
         {
             FloodField.Spawn(Sanctum, floorCentre, warn, 3.4f, 16f, dischargeWalls: false);
             WallChase.Run(transform, warn + 3.4f);
+            var approachFrom = transform.position;
+            var approachTo = Sanctum != null ? Sanctum.FinaleApproach(WardenHazard.Feet) : approachFrom;
+            approachTo.y = approachFrom.y;
             t = 0f;
-            while (t < warn + 1.6f) { t += Time.deltaTime; Heartbeat(ref beat, 0.8f); yield return null; }
+            while (t < warn + 1.6f)
+            {
+                t += Time.deltaTime;
+                // Only the levitating finale approaches the selected runway; the
+                // player's jump and Core interaction ranges are unchanged.
+                var desired = Vector3.Lerp(approachFrom, approachTo, Mathf.SmoothStep(0f, 1f, t / (warn + 1.6f)));
+                MoveFlat(desired - transform.position);
+                Heartbeat(ref beat, 0.8f);
+                yield return null;
+            }
 
             // Final approach: the chest opens, the last Worldsplitter charges — blade
             // straight overhead, the room silent but for his heart.
@@ -2394,13 +2457,14 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
             body.ClearCountdown();
             body.Charge(0f);
             AnimSpeed(1.5f);
+            floorCentre = FloorPoint(transform.position);
             WardenFx.Impact(floorCentre, 2.6f, 0.65f, 0.1f, 16, 2f, 2f);
             WardenAudio.Play("boom", floorCentre, 1f, 0.6f);
             var baseDir = FlatDir(WardenHazard.Feet - floorCentre);
             for (var i = 0; i < 4; i++)
                 CrackEruption.Spawn(floorCentre, Quaternion.AngleAxis(i * 90f, Vector3.up) * baseDir, CrackLength(floorCentre, Quaternion.AngleAxis(i * 90f, Vector3.up) * baseDir), 0.6f, 1.2f, 38f);
             WardenAudio.Play("sub", floorCentre, 1f, 0.8f);
-            GroundWave.Spawn(floorCentre, Vector3.forward, 360f, OuterReach, 10f, 0.9f, 24f);
+            GroundWave.Spawn(floorCentre, Vector3.forward, 360f, WaveReach(floorCentre), 10f, 0.9f, 24f);
             body.SetCore(WardenBody.CoreMode.Exposed);
             yield return Wait(2.2f);
             Play(WorldsplitterId, 0.25f, 1f);
@@ -2484,14 +2548,12 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
     {
         if (tetherFrame != Time.frameCount || body == null)
         {
-            if (tetherLine != null && tetherLine.enabled) tetherLine.enabled = tetherInk.enabled = false;
+            if (tetherLine != null) tetherLine.enabled = false;
+            if (tetherInk != null) tetherInk.enabled = false;
             return;
         }
-        if (tetherLine == null)
-        {
-            tetherInk = MakeTetherLine("Warden core tether ink", 0);
-            tetherLine = MakeTetherLine("Warden core tether", 1);
-        }
+        if (tetherInk == null) tetherInk = MakeTetherLine("Warden core tether ink", 0);
+        if (tetherLine == null) tetherLine = MakeTetherLine("Warden core tether", 1);
         var from = WardenHazard.Chest;
         var to = body.CorePosition;
         tetherLine.SetPosition(0, from); tetherLine.SetPosition(1, to);
@@ -2534,8 +2596,8 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
     }
 
     /// <summary>Purple gathers at the boots and the suit carries you up to the Core;
-    /// you hang there a breath — an attack or jump press strikes at once, and the end
-    /// of the hang strikes anyway: the leap is the committed choice.</summary>
+    /// you hang there a breath. An attack press is required to finish the Warden;
+    /// without that input the suit releases you back into gameplay.</summary>
     private IEnumerator CoreLeap()
     {
         coreStruck = false;
@@ -2568,16 +2630,18 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
             pressed |= playerAttack != null && playerAttack.AttackAction != null && playerAttack.AttackAction.WasPressedThisFrame();
             yield return null;
         }
-        // The hang: the Core flaring is the read — no prompt. Any press strikes now.
+        // The jump launches the approach; only the attack input commits the ending.
         var hang = 0f;
-        while (hang < 0.75f && !pressed && WardenHazard.Alive)
+        GameHud.ShowPrompt("LMB", "STRIKE THE CRIMSON CORE");
+        while (hang < 1.1f && !pressed && WardenHazard.Alive)
         {
             hang += Time.deltaTime;
             pressed = StrikePressed();
             WardenFx.Shards(pt.position, 1, 0.4f, WardenFx.Purple, true, 0.9f, 0.4f);
             yield return null;
         }
-        if (WardenHazard.Alive)
+        GameHud.HidePrompt();
+        if (pressed && WardenHazard.Alive)
         {
             coreStruck = true;
             yield break;
@@ -2587,81 +2651,27 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
     }
 
     private bool StrikePressed()
-        => (playerAttack != null && playerAttack.AttackAction != null && playerAttack.AttackAction.WasPressedThisFrame())
-           || (playerLoco != null && playerLoco.JumpAction != null && playerLoco.JumpAction.WasPressedThisFrame());
+        => playerAttack != null && playerAttack.AttackAction != null && playerAttack.AttackAction.WasPressedThisFrame();
 
     /// <summary>The final strike: everything stops for a breath; impact frames; the
     /// Core bursts; he drops; the floating arena holds… then gravity returns.</summary>
-    private IEnumerator CoreStrike()
-    {
-        WardenHazard.ClearAll();
-        CorePrompt(false);
-        var pt = WardenHazard.Player;
-        var pcc = WardenHazard.Capsule;
-        var st = WardenHazard.State;
-        playerAttack?.Cancel();
-        if (st != null) { st.IsRooted = true; st.IsInvulnerable = true; }
-        var core = body.CorePosition;
-        if (pt != null && pcc != null)
-        {
-            var toCore = FlatDir(core - pt.position);
-            var place = core - toCore * 1.2f - Vector3.up * 1.15f;
-            pcc.enabled = false;
-            pt.SetPositionAndRotation(place, Quaternion.LookRotation(toCore, Vector3.up));
-            pcc.enabled = true;
-            var anim = playerLoco != null ? playerLoco.BodyAnimator : null;
-            var strikeId = Animator.StringToHash("Base Layer.AirStrike3");
-            if (anim != null && anim.HasState(0, strikeId)) anim.CrossFadeInFixedTime(strikeId, 0.04f, 0);
-        }
-        yield return new WaitForSecondsRealtime(0.14f);
-
-        // Everything stops.
-        Sanctum?.Freeze(true);
-        if (Mathf.Approximately(Time.timeScale, 1f)) Time.timeScale = 0.02f;
-        GameHud.Flash(0.08f);
-        StartCoroutine(GameHud.ImpactFrames());
-        body.ShatterCore();
-        WardenFx.Shake(0.8f);
-        yield return new WaitForSecondsRealtime(0.12f);
-        if (Mathf.Approximately(Time.timeScale, 0.02f)) Time.timeScale = 1f;
-        WardenAudio.StopLoop(drone);
-        drone = null;
-
-        // The killing blow, through the normal pipeline (numeral, credit, Died).
-        finishing = true;
-        health.Invulnerable = false;
-        health.TakeDamage(health.Current + 1f, core, 999f, DamageKind.Crit, playerAttack);
-
-        // He drops; the player falls free.
-        if (st != null) { st.IsRooted = false; st.IsInvulnerable = false; }
-        playerLoco?.ResumeVerticalMotion(0f);
-        Play(FinalFallId, 0.1f, 1f);
-        body.ShowSword(0);
-        SetTangible(false);
-        var vy = 0f;
-        while (transform.position.y > floorY + 0.01f)
-        {
-            vy -= 22f * Time.deltaTime;
-            var p = transform.position;
-            transform.position = new Vector3(p.x, Mathf.Max(floorY, p.y + vy * Time.deltaTime), p.z);
-            yield return null;
-        }
-        levitating = false;
-        if (grounding != null) grounding.enabled = true;
-        WardenFx.Impact(FloorPoint(transform.position), 2f, 0.4f, 0f, 12, 1.6f, 1f);
-        WardenAudio.Play("boom", transform.position, 1f, 0.6f);
-        Play(DieId, 0.2f, 1f);
-
-        // The arena holds its breath, then everything comes down.
-        yield return new WaitForSeconds(0.6f);
-        Sanctum?.Crash();
-        StartCoroutine(MoodTo(0f, 2.5f));
-        yield return new WaitForSeconds(1.2f);
-        GameHud.Banner("GREAT ENEMY FELLED", 3.2f);
-        mode = Mode.Dormant;
-    }
+    private IEnumerator CoreStrike() => AldrenDeath();
 
 #if UNITY_EDITOR
+    public void DebugStoryBeat(int beat)
+    {
+        Interrupt();
+        if (beat == 0) { Respawn(); Engage(); }
+        else if (beat == 1) { roared = true; phase = 1; StartSequence(AldrenPhaseTwo()); }
+        else if (beat == 2) { phase = 1; revived = true; judgmentDone = true; StartSequence(AldrenPhaseThree()); }
+        else if (beat == 3) { phase = 2; body.GrabGreatsword(); SyncSword(); finaleDone = true; StartSequence(EndOfTheWarden()); }
+        else if (beat == 4) { StartSequence(AldrenDeath()); }
+    }
+    public void DebugAirWorldsplitter()
+    {
+        Interrupt(); phase = 2; body.GrabGreatsword(); SyncSword();
+        StartSequence(Worldsplitter());
+    }
     // ================================================================== editor debug (Tools > Project Restart > Warden)
 
     /// <summary>1 = Phase 2, 2 = the Phase 3 transition, 3 = End of the Warden.</summary>
@@ -2705,6 +2715,35 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
 
     private int debugMove;
 
+    /// <summary>Manual regression for partial tether destruction during scene teardown.</summary>
+    public bool DebugTetherCleanup()
+    {
+        if (tetherInk == null) tetherInk = MakeTetherLine("Warden core tether ink", 0);
+        if (tetherLine == null) tetherLine = MakeTetherLine("Warden core tether", 1);
+        DestroyImmediate(tetherInk.gameObject);
+        tetherLine.enabled = true;
+        var wasEnabled = enabled;
+        enabled = false;
+        var clean = !tetherLine.enabled;
+        enabled = wasEnabled;
+        return clean;
+    }
+
+    public void DebugSwordRain()
+    {
+        if (defeated || health.IsDead) return;
+        if (mode == Mode.Dormant) Engage();
+        Interrupt();
+        StartSequence(ThousandBladeJudgment());
+    }
+
+    public int DebugSignatureMoveCount()
+    {
+        var count = 0;
+        foreach (var move in PhaseMoves()) if (move.seq != null) count++;
+        return count;
+    }
+
     /// <summary>Runs the next signature attack of the current phase; returns its name.</summary>
     public string DebugNextMove()
     {
@@ -2725,6 +2764,13 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
     /// <summary>The ultimate's slight environment shift: the sun dims, the fog reddens.</summary>
     private void Mood(float k)
     {
+        var atmosphere = Sanctum != null ? Sanctum.GetComponentInChildren<WardenAtmosphere>() : null;
+        if (atmosphere != null && atmosphere.isActiveAndEnabled)
+        {
+            atmosphere.SetBossMood(k);
+            moodK = k;
+            return;
+        }
         if (sun0 < 0f)
         {
             fog0 = RenderSettings.fogColor;
@@ -2745,7 +2791,7 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
     {
         var from = moodK;
         var t = 0f;
-        while (t < seconds)
+        while (t < seconds && !BossCinematics.Skipping)
         {
             t += Time.unscaledDeltaTime;
             Mood(Mathf.Lerp(from, target, t / seconds));
@@ -2775,6 +2821,7 @@ public sealed partial class BossLord : MonoBehaviour, IRootMotionOwner, IBossEng
 
     private void Step(Vector3 delta)
     {
+        if (!levitating && Sanctum != null) delta = Sanctum.ClampToPlatform(transform.position + delta, ArenaMargin) - transform.position;
         if (cc == null || !cc.enabled) { transform.position += delta; return; }
         verticalSpeed = cc.isGrounded ? -2f : Mathf.Max(verticalSpeed + gravity * Time.deltaTime, -50f);
         cc.Move(delta + Vector3.up * verticalSpeed * Time.deltaTime);

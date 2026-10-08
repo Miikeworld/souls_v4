@@ -9,8 +9,10 @@ public sealed class ArtProjectile : MonoBehaviour
     private Transform owner, target;
     private float poise, distance;
     private readonly HashSet<Health> hit = new();
-    public static void Launch(ProjectileSpec spec, Vector3 origin, Vector3 forward, Transform target, Transform owner, float poiseDamage, Color? tint = null)
+    /// <returns>The last projectile spawned (gun shots dress it as a tracer).</returns>
+    public static GameObject Launch(ProjectileSpec spec, Vector3 origin, Vector3 forward, Transform target, Transform owner, float poiseDamage, Color? tint = null)
     {
+        GameObject last = null;
         for (var i = 0; i < Mathf.Max(1, spec.count); i++)
         {
             var dir = Quaternion.AngleAxis((i - (Mathf.Max(1, spec.count) - 1) * 0.5f) * spec.spreadDeg, Vector3.up) * forward.normalized;
@@ -19,6 +21,7 @@ public sealed class ArtProjectile : MonoBehaviour
             go.transform.SetPositionAndRotation(origin, Quaternion.LookRotation(dir));
             var p = go.AddComponent<ArtProjectile>(); p.spec = spec; p.direction = dir; p.owner = owner; p.target = target; p.poise = poiseDamage;
             Destroy(go, spec.life);
+            last = go;
             if (spec.wave && spec.prefab == null)
             {
                 var visual = new GameObject("Dark blade wave"); visual.transform.SetParent(go.transform, false);
@@ -41,6 +44,7 @@ public sealed class ArtProjectile : MonoBehaviour
                 visual.AddComponent<MeshRenderer>().sharedMaterial = mat; p.ownedMaterial = mat;
             }
         }
+        return last;
     }
     private Material ownedMaterial;
     private Mesh ownedMesh;

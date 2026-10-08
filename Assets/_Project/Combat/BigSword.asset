@@ -43,6 +43,9 @@ MonoBehaviour:
   dodgeEntrySpeed: 1.4
   dodgeExitSpeed: 0.7
   swingRibbon: 1
+  ribbonTint: {r: 0.88, g: 0.018, b: 0.055, a: 1}
+  ribbonBody: {r: 0.22, g: 0.006, b: 0.02, a: 1}
+  impactTint: {r: 0.95, g: 0.12, b: 0.14, a: 1}
   edgeFx: {fileID: 3292926821986487145, guid: 6550fa572657e844a8514c4882e27207, type: 3}
   contactFx: {fileID: 2574021210937506055, guid: 10246cccbb8ef6a41b85407f8f2c9288, type: 3}
   swingSfx: art.slash

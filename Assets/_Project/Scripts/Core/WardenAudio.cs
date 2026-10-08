@@ -98,6 +98,9 @@ public sealed class WardenAudio : MonoBehaviour
     /// <summary>The fight's bed (2D drone + war drum) — on at engage, off at reset/defeat.</summary>
     public static void Bed(bool on, float volume = 0.32f)
     {
+        // Scene teardown may destroy the audio host before the boss. Stopping
+        // its bed must not create a fresh host from BossLord.OnDestroy.
+        if (!on && inst == null) return;
         var a = Inst;
         if (!on)
         {

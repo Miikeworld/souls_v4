@@ -12,7 +12,8 @@ using UnityEngine;
 /// ink underlay, four-band stepped fades, near-flat colour (glow ×1.28), irregular
 /// five-sided chips that tumble and shrink away, tapered impact spikes, Core sigil
 /// stamps and Souls/Afterimage ghosts. Bigger effects get wider geometry, never more
-/// alpha. No filled discs, no puffs, no soft particles. One lazily built host per
+/// alpha. Brief weapon-vanish puffs cover the cut from solid steel to particles.
+/// One lazily built host per
 /// scene; chips and strokes run on scaled time (a hitstop freezes the debris
 /// mid-flight) — the impact star and the peak play through the freeze, like the player's.
 /// </summary>
@@ -33,12 +34,6 @@ public sealed class WardenFx : MonoBehaviour
     private const float GlowGain = 1.28f;    // the player's Lerp(1, intensity 1.8, .35): near-flat colour
     private const float RingWidth = 0.075f;  // TraversalEffects.ringWidth
     private const float DustAlpha = 0.55f;   // TraversalEffects' dust chip alpha
-    // A scale no other time owner writes: the ult burst (WeaponArt.BurstSpec) uses
-    // 0.05 and the player's contact hitstop 0.02. Freeze restores 1x only if the
-    // scale is still this exact value, so a Last Eclipse burst that starts inside a
-    // Warden hitstop is not mistaken for ours, and its world slowdown is not cut
-    // short when the hitstop ends.
-    private const float FreezeScale = 0.047f;
     private const int PenCap = 320, GhostCap = 24;
 
     internal static readonly int TintId = Shader.PropertyToID("_Tint");
@@ -55,8 +50,8 @@ public sealed class WardenFx : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics() { host = null; tuning = null; nextTuningLookup = 0f; }
 
-    private Material glow, afterimage;
-    private ParticleSystem chipsFall, chipsRise, chipsGather, chipsUnscaled;
+    private Material glow, afterimage, weaponPuff;
+    private ParticleSystem chipsFall, chipsRise, chipsGather, chipsUnscaled, weaponPuffs;
     private readonly List<Pen> pens = new List<Pen>();
     private readonly List<Afterimage> ghosts = new List<Afterimage>();
     private readonly Dictionary<SkinnedMeshRenderer, BakeFrame> bakeFrames = new Dictionary<SkinnedMeshRenderer, BakeFrame>();
@@ -196,8 +191,66 @@ public sealed class WardenFx : MonoBehaviour
         chipsRise = MakeChips("Warden rising chips", -0.12f, 3f, 400, false);
         chipsGather = MakeChips("Warden gathering chips", 0f, 0f, 300, false);
         chipsUnscaled = MakeChips("Warden impact chips", 0.6f, 3f, 300, true);
+        weaponPuffs = MakeWeaponPuffs();
         for (var i = 0; i < 64; i++) pens.Add(NewPen());
         return this;
+    }
+
+    private ParticleSystem MakeWeaponPuffs()
+    {
+        var shader = Shader.Find("Souls/WardenWeaponPuff");
+        if (shader == null) return null;
+        weaponPuff = new Material(shader) { name = "Warden weapon vanish (runtime)" };
+        var go = new GameObject("Warden weapon puffs");
+        go.transform.SetParent(transform, false);
+        var ps = go.AddComponent<ParticleSystem>();
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        var main = ps.main;
+        main.playOnAwake = false; main.loop = true;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.maxParticles = 256; main.startSpeed = 0f; main.startLifetime = 0.38f;
+        var emission = ps.emission; emission.enabled = false;
+        var shape = ps.shape; shape.enabled = false;
+        var colour = ps.colorOverLifetime; colour.enabled = true;
+        var gradient = new Gradient();
+        gradient.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+            new[] { new GradientAlphaKey(0.9f, 0f), new GradientAlphaKey(0.55f, 0.35f), new GradientAlphaKey(0f, 1f) });
+        colour.color = gradient;
+        var size = ps.sizeOverLifetime; size.enabled = true;
+        size.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 0.65f, 1f, 1.5f));
+        var renderer = go.GetComponent<ParticleSystemRenderer>();
+        renderer.renderMode = ParticleSystemRenderMode.Billboard;
+        renderer.sharedMaterial = weaponPuff;
+        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
+        ps.Play();
+        return ps;
+    }
+
+    /// <summary>The player's forge cut at boss scale: a receding energy edge,
+    /// full-length crimson/ink fragments and a brief expanding puff, never shrinking steel.</summary>
+    public static void WeaponVanish(Vector3 grip, Vector3 tip)
+    {
+        var h = Host;
+        var length = Vector3.Distance(grip, tip);
+        var size = Mathf.Clamp(Mathf.Sqrt(length / 1.55f), 0.8f, 2.2f);
+        var chips = Mathf.Clamp(Mathf.CeilToInt(length * 7f), 8, 28);
+        for (var i = 0; i < chips; i++)
+            Chips(Vector3.Lerp(grip, tip, (i + 0.5f) / chips), 1, 1.7f, Vector3.up * 0.2f, 0.45f,
+                i % 3 == 0 ? Ink : Crimson, size);
+        var clusters = Mathf.Clamp(Mathf.CeilToInt(length / 1.1f), 2, 8);
+        if (h.weaponPuffs == null) return;
+        for (var i = 0; i < clusters; i++)
+        for (var j = 0; j < 3; j++)
+        {
+            var col = j == 0 ? Ink : CrimsonDeep;
+            col.a = 0.48f * Opacity;
+            h.weaponPuffs.Emit(new ParticleSystem.EmitParams {
+                position = Vector3.Lerp(grip, tip, (i + 0.5f) / clusters) + Random.insideUnitSphere * 0.15f * size,
+                velocity = Random.insideUnitSphere * 0.6f + Vector3.up * 0.35f,
+                startSize = Random.Range(0.75f, 1.1f) * size, startLifetime = Random.Range(0.3f, 0.45f),
+                startColor = col, rotation = Random.Range(0f, 360f) }, 1);
+        }
     }
 
     /// <summary>The player's chip system: irregular five-sided ShardMesh particles tumbling
@@ -714,7 +767,7 @@ public sealed class WardenFx : MonoBehaviour
 
     /// <summary>The full layered impact (the player's hard landing at arena scale): peak →
     /// ground sigil + white/crimson/8-gon pulses + impact star + crimson chips; debris chips
-    /// (0.05s) → dust chips (0.1s) → red Core cracks spreading. Shake and hitstop land ON
+    /// (0.05s) → dust chips (0.1s) → red Core cracks spreading. Shake lands ON
     /// contact, never before it.</summary>
     public static void Impact(Vector3 point, float scale, float shake = 0f, float hitstop = 0f,
                               int debris = 8, float dust = 1f, float cracks = 1f, Color? crackCol = null)
@@ -736,7 +789,7 @@ public sealed class WardenFx : MonoBehaviour
         Chips(ground, Mathf.RoundToInt(18 * Mathf.Clamp(scale, 0.6f, 1.33f)), 4.2f * Mathf.Sqrt(scale), Vector3.up * 0.25f,
               0.35f, Crimson, Mathf.Clamp(Mathf.Sqrt(scale), 0.8f, 1.6f));
         if (shake > 0f) Shake(shake);
-        if (hitstop > 0f) HitStop(hitstop);
+        // ponytail: hitstop cut with the warden timeslow — the Impact param stays so positional call sites don't shift.
         yield return new WaitForSeconds(0.05f);
         if (debris > 0) Debris(p + Vector3.up * 0.1f, Mathf.RoundToInt(debris * Mathf.Clamp(scale, 0.6f, 1.8f)), 6.5f * Mathf.Sqrt(scale), Mathf.Sqrt(scale));
         yield return new WaitForSeconds(0.05f);
@@ -750,21 +803,6 @@ public sealed class WardenFx : MonoBehaviour
         var h = Host;
         if (h.cam == null) h.cam = FindFirstObjectByType<PlayerCameraController>();
         if (h.cam != null) h.cam.Shake(strength);
-    }
-
-    /// <summary>A tiny world freeze on especially massive hits. Respects any other
-    /// time owner: only starts from 1x and only restores its own scale.</summary>
-    public static void HitStop(float seconds)
-    {
-        if (seconds <= 0f || !Mathf.Approximately(Time.timeScale, 1f)) return;
-        Host.StartCoroutine(Host.Freeze(seconds));
-    }
-
-    private IEnumerator Freeze(float seconds)
-    {
-        Time.timeScale = FreezeScale;
-        yield return new WaitForSecondsRealtime(seconds);
-        if (Mathf.Approximately(Time.timeScale, FreezeScale)) Time.timeScale = 1f;
     }
 
     // ------------------------------------------------------------------ afterimages
@@ -1063,6 +1101,7 @@ public sealed class WardenFx : MonoBehaviour
         foreach (var g in ghosts) if (g.baked != null) Destroy(g.baked);
         if (glow != null) Destroy(glow);
         if (afterimage != null) Destroy(afterimage);
+        if (weaponPuff != null) Destroy(weaponPuff);
     }
 
     // ------------------------------------------------------------------ meshes
